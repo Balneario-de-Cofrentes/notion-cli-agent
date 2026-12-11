@@ -7,11 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.22.0] - 2026-12-11
+
 ### Changed
 
 - **Node.js 22.12 or newer is now required** (`engines.node: >=22.12.0`, previously `>=20`). Node 20 reached end-of-life on 2026-04-30, and both runtime dependencies moved past it: chalk 6 requires Node 22, commander 15 requires 22.12.
-- **Dependencies updated to current majors** — chalk 6, commander 15, and, for the toolchain, TypeScript 7, @types/node 26, vitest 5, vite 8, eslint 10. TypeScript 7 no longer picks up `@types` implicitly here, so `tsconfig.json` names `"types": ["node"]`; the emitted `.js` and `.d.ts` are byte-identical to the TypeScript 5.9 output.
-- **Security overrides** — `@humanfs/node >=0.16.8` (GHSA-p498-v437-472g) and `nanoid >=3.3.18 <4` (GHSA-2v37-7h3g-55p8) pin two transitive dev dependencies; the stale `vite` override is gone now that vite is a direct devDependency. `pnpm audit` is clean.
+- **Dependencies updated to current majors** — chalk 6.0.1, commander 15.1, and, for the toolchain, TypeScript 7, @types/node 26, vitest 5, vite 8. TypeScript 7 no longer picks up `@types` implicitly here, so `tsconfig.json` names `"types": ["node"]`; the emitted `.js` and `.d.ts` are byte-identical to the TypeScript 5.9 output.
+- **ESLint removed.** `pnpm lint` never ran: ESLint 9+ needs an `eslint.config.*` file and the project had none, and typescript-eslint does not support TypeScript 7 yet. Type checking stays with `tsc` (strict). Dropping it also drops every eslint-only advisory and the overrides that pinned them (`minimatch`, `brace-expansion`, `ajv`, `js-yaml`, `flatted`, `@humanfs/node`, `cross-spawn`).
+- **Security** — vite 8.4 and vitest 5.1 close the advisories in vite ≤ 8.2.3, `@vitest/mocker` < 5.0.3 and `source-map-js` < 1.2.2. `nanoid >=3.3.18 <4` (GHSA-2v37-7h3g-55p8) stays pinned. `pnpm audit` is clean.
 
 ### Fixed
 
