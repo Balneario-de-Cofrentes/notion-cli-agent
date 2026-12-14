@@ -120,6 +120,44 @@ describe('Comments Command', () => {
 
       expect(console.log).toHaveBeenCalledWith(expect.stringContaining('"object": "list"'));
     });
+    it('accepts the id as --page, like comment create', async () => {
+      mockClient.get.mockResolvedValue(mockCommentList);
+
+      await program.parseAsync(['node', 'test', 'comment', 'list', '--page', 'page-123']);
+
+      expect(mockClient.get).toHaveBeenCalledWith('comments', { block_id: 'page-123', page_size: 100 });
+    });
+
+    it('accepts the id as --block', async () => {
+      mockClient.get.mockResolvedValue(mockCommentList);
+
+      await program.parseAsync(['node', 'test', 'comment', 'list', '--block', 'block-9']);
+
+      expect(mockClient.get).toHaveBeenCalledWith('comments', { block_id: 'block-9', page_size: 100 });
+    });
+
+    it('shows the discussion id of each comment so it can be replied to', async () => {
+      mockClient.get.mockResolvedValue(mockCommentList);
+
+      await program.parseAsync(['node', 'test', 'comment', 'list', 'page-123']);
+
+      expect(console.log).toHaveBeenCalledWith(expect.stringContaining('Discussion: disc-123'));
+    });
+
+    it('errors when no id is given', async () => {
+      await expect(program.parseAsync(['node', 'test', 'comment', 'list'])).rejects.toThrow('process.exit(1)');
+
+      expect(console.error).toHaveBeenCalledWith('Error:', 'Provide a block or page id: comment list <id>, --page <id> or --block <id>');
+      expect(mockClient.get).not.toHaveBeenCalled();
+    });
+
+    it('errors when two different ids are given', async () => {
+      await expect(
+        program.parseAsync(['node', 'test', 'comment', 'list', 'page-1', '--page', 'page-2']),
+      ).rejects.toThrow('process.exit(1)');
+
+      expect(console.error).toHaveBeenCalledWith('Error:', 'Give the id once: comment list <id>, --page <id> or --block <id>');
+    });
   });
 
   describe('comment get', () => {
@@ -259,6 +297,133 @@ describe('Comments Command', () => {
       ]);
 
       expect(console.log).toHaveBeenCalledWith(expect.stringContaining('"object": "comment"'));
+    });
+  });
+
+  describe('comment reply', () => {
+    it('posts a reply to the discussion', async () => {
+      mockClient.post.mockResolvedValue({ ...mockComment, id: 'reply-1' });
+
+      await program.parseAsync(['node', 'test', 'comment', 'reply', 'disc-123', '-t', 'Hecho']);
+
+      expect(mockClient.post).toHaveBeenCalledWith('comments', {
+        discussion_id: 'disc-123',
+        rich_text: [{ type: 'text', text: { content: 'Hecho' } }],
+      });
+      expect(console.log).toHaveBeenCalledWith('✅ Reply posted');
+      expect(console.log).toHaveBeenCalledWith('ID:', 'reply-1');
+    });
+
+    it('sends markdown with -m', async () => {
+      mockClient.post.mockResolvedValue(mockComment);
+
+      await program.parseAsync(['node', 'test', 'comment', 'reply', 'disc-123', '-t', '**Hecho**', '-m']);
+
+      expect(mockClient.post).toHaveBeenCalledWith('comments', { discussion_id: 'disc-123', markdown: '**Hecho**' });
+    });
+
+    it('does not post with --dry-run', async () => {
+      await program.parseAsync(['node', 'test', 'comment', 'reply', 'disc-123', '-t', 'Hecho', '--dry-run']);
+
+      expect(mockClient.post).not.toHaveBeenCalled();
+      expect(console.log).toHaveBeenCalledWith('Would reply to discussion disc-123: Hecho');
+    });
+
+    it('prints the created comment as JSON with --json', async () => {
+      mockClient.post.mockResolvedValue(mockComment);
+
+      await program.parseAsync(['node', 'test', 'comment', 'reply', 'disc-123', '-t', 'Hecho', '--json']);
+
+      expect(console.log).toHaveBeenCalledWith(expect.stringContaining('"object": "comment"'));
+    });
+  });
+
+  describe('comment update', () => {
+    it('patches the comment text', async () => {
+      mockClient.patch.mockResolvedValue({ ...mockComment, id: 'comment-123' });
+
+      await program.parseAsync(['node', 'test', 'comment', 'update', 'comment-123', '-t', 'Corregido']);
+
+      expect(mockClient.patch).toHaveBeenCalledWith('comments/comment-123', {
+        rich_text: [{ type: 'text', text: { content: 'Corregido' } }],
+      });
+      expect(console.log).toHaveBeenCalledWith('✅ Comment updated');
+    });
+
+    it('sends markdown with -m', async () => {
+      mockClient.patch.mockResolvedValue(mockComment);
+
+      await program.parseAsync(['node', 'test', 'comment', 'update', 'comment-123', '-t', '_ok_', '-m']);
+
+      expect(mockClient.patch).toHaveBeenCalledWith('comments/comment-123', { markdown: '_ok_' });
+    });
+
+    it('does not patch with --dry-run', async () => {
+      await program.parseAsync(['node', 'test', 'comment', 'update', 'comment-123', '-t', 'Corregido', '--dry-run']);
+
+      expect(mockClient.patch).not.toHaveBeenCalled();
+      expect(console.log).toHaveBeenCalledWith('Would update comment comment-123: Corregido');
+    });
+
+    it('explains that only the integration\'s own comments can be edited', async () => {
+      mockClient.patch.mockRejectedValue(new Error('Notion API Error (403): Insufficient permissions for this endpoint.'));
+
+      await expect(
+        program.parseAsync(['node', 'test', 'comment', 'update', 'comment-123', '-t', 'x']),
+      ).rejects.toThrow('process.exit(1)');
+
+      expect(console.error).toHaveBeenCalledWith(
+        'Error:',
+        expect.stringContaining('Notion only lets an integration edit comments it created'),
+      );
+    });
+  });
+
+  describe('comment threads', () => {
+    function routeThreadsPage() {
+      mockClient.get.mockImplementation(async (path: string, query?: Record<string, unknown>) => {
+        if (path === 'pages/page-1/markdown') return { markdown: 'Hola', truncated: false };
+        if (path.startsWith('blocks/page-1/children')) {
+          return createPaginatedResult([
+            { id: 'b1', type: 'paragraph', has_children: false, paragraph: { rich_text: [{ plain_text: 'Texto del bloque' }] } },
+          ]);
+        }
+        if (path === 'comments' && query?.block_id === 'b1') {
+          return createPaginatedResult([{ ...mockComment, id: 'c1', discussion_id: 'd1', parent: { type: 'block_id', block_id: 'b1' } }]);
+        }
+        if (path === 'comments') return createPaginatedResult([]);
+        throw new Error(`Unexpected GET ${path}`);
+      });
+    }
+
+    it('prints the threads as JSON with --json', async () => {
+      routeThreadsPage();
+
+      await program.parseAsync(['node', 'test', 'comment', 'threads', 'page-1', '--json']);
+
+      const output = JSON.parse((console.log as any).mock.calls[0][0]);
+      expect(output.threads).toEqual([expect.objectContaining({
+        discussion_id: 'd1',
+        block_id: 'b1',
+        anchor: 'Texto del bloque',
+        comments: [expect.objectContaining({ id: 'c1', text: 'This is a test comment.' })],
+      })]);
+    });
+
+    it('prints compact records with --llm', async () => {
+      routeThreadsPage();
+
+      await program.parseAsync(['node', 'test', 'comment', 'threads', 'page-1', '--llm']);
+
+      expect(console.log).toHaveBeenCalledWith(expect.stringContaining('thread discussion=d1 block=b1 type=paragraph'));
+    });
+
+    it('rejects an invalid --concurrency', async () => {
+      await expect(
+        program.parseAsync(['node', 'test', 'comment', 'threads', 'page-1', '--concurrency', '0']),
+      ).rejects.toThrow('process.exit(1)');
+
+      expect(console.error).toHaveBeenCalledWith('Error:', '--concurrency must be a positive integer');
     });
   });
 

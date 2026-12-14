@@ -750,6 +750,37 @@ describe('Pages Command', () => {
   });
 
   describe('page read', () => {
+    it('keeps a list item whole when a mentioned page title contains a newline', async () => {
+      const stdoutSpy = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
+      mockClient.get.mockResolvedValueOnce({
+        object: 'page_markdown',
+        markdown: '1. Uno\n2. Ver <mention-page url="https://app.notion.com/p/abc">Guía\n</mention-page> hoy\n3. Tres\n',
+        truncated: false,
+      });
+
+      await program.parseAsync(['node', 'test', 'page', 'read', 'page-123', '--no-title']);
+
+      const output = stdoutSpy.mock.calls.map(c => c[0]).join('');
+      expect(output).toBe('1. Uno\n2. Ver <mention-page url="https://app.notion.com/p/abc">Guía</mention-page> hoy\n3. Tres\n');
+      stdoutSpy.mockRestore();
+    });
+
+    it('puts a page title with newlines on a single heading line', async () => {
+      const stdoutSpy = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
+      mockClient.get
+        .mockResolvedValueOnce({ object: 'page_markdown', markdown: 'Cuerpo\n', truncated: false })
+        .mockResolvedValueOnce({
+          ...mockPage,
+          properties: { Name: { id: 'title', type: 'title', title: [{ plain_text: '\nRetirar el guante\n' }] } },
+        });
+
+      await program.parseAsync(['node', 'test', 'page', 'read', 'page-123']);
+
+      const output = stdoutSpy.mock.calls.map(c => c[0]).join('');
+      expect(output).toBe('# Retirar el guante\n\nCuerpo\n');
+      stdoutSpy.mockRestore();
+    });
+
     it('should read page content as markdown to stdout', async () => {
       const stdoutSpy = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
 
@@ -980,6 +1011,39 @@ describe('Pages Command', () => {
         expect(mockClient.patch).not.toHaveBeenCalled();
         expect(console.log).toHaveBeenCalledWith(expect.stringContaining('Would replace'));
         expect(console.log).toHaveBeenCalledWith(expect.stringContaining('Dry run'));
+      });
+
+      it('explains a miss caused by a comment anchor inside the searched text', async () => {
+        mockClient.patch.mockRejectedValue(new Error(
+          'Notion API Error (400): No matches found for a Mantenimiento ya.\n\nFetch the page again and base old_str on the current page text.',
+        ));
+        mockClient.get.mockResolvedValue({
+          markdown: 'Avisar a <span discussion-urls="discussion://p/b/d">Mantenimiento</span> ya.',
+          truncated: false,
+        });
+
+        await expect(program.parseAsync([
+          'node', 'test', 'page', 'edit', 'page-123',
+          '--find', 'a Mantenimiento ya', '--replace-text', 'x',
+        ])).rejects.toThrow('process.exit(1)');
+
+        expect(mockClient.get).toHaveBeenCalledWith('pages/page-123/markdown');
+        const message = (console.error as any).mock.calls.at(-1)[1] as string;
+        expect(message).toContain('No matches found');
+        expect(message).toContain('comment anchor');
+        expect(message).toContain('a <span discussion-urls="discussion://p/b/d">Mantenimiento</span> ya');
+      });
+
+      it('keeps Notion\'s error when the text is not on the page at all', async () => {
+        const notFound = 'Notion API Error (400): No matches found for nada.\n\nFetch the page again and base old_str on the current page text.';
+        mockClient.patch.mockRejectedValue(new Error(notFound));
+        mockClient.get.mockResolvedValue({ markdown: 'Otro texto', truncated: false });
+
+        await expect(program.parseAsync([
+          'node', 'test', 'page', 'edit', 'page-123', '--find', 'nada', '--replace-text', 'x',
+        ])).rejects.toThrow('process.exit(1)');
+
+        expect(console.error).toHaveBeenCalledWith('Error:', notFound);
       });
 
       it('should error when --find is used without --replace-text', async () => {

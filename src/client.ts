@@ -45,28 +45,36 @@ export class NotionApiError extends Error {
   }
 }
 
+/**
+ * Sliding one-second window, shared by every request of a client.
+ *
+ * Callers are served one at a time through `queue`, so concurrent requests
+ * (e.g. `comment threads` walking a page in parallel) wait their turn instead
+ * of all reading the same window and firing together once it frees up.
+ */
 class RateLimiter {
   private timestamps: number[] = [];
-  private maxRequests: number;
+  private queue: Promise<void> = Promise.resolve();
 
-  constructor(requestsPerSecond: number) {
-    this.maxRequests = requestsPerSecond;
+  constructor(private readonly maxRequests: number) {}
+
+  wait(): Promise<void> {
+    const turn = this.queue.then(() => this.acquire());
+    this.queue = turn;
+    return turn;
   }
 
-  async wait(): Promise<void> {
-    const now = Date.now();
-    // Remove timestamps older than 1 second
-    this.timestamps = this.timestamps.filter(t => now - t < 1000);
-
-    if (this.timestamps.length >= this.maxRequests) {
-      const oldestInWindow = this.timestamps[0];
-      const waitMs = 1000 - (now - oldestInWindow);
-      if (waitMs > 0) {
-        await new Promise(resolve => setTimeout(resolve, waitMs));
+  private async acquire(): Promise<void> {
+    for (;;) {
+      const now = Date.now();
+      this.timestamps = this.timestamps.filter(t => now - t < 1000);
+      if (this.timestamps.length < this.maxRequests) {
+        this.timestamps.push(now);
+        return;
       }
+      const waitMs = 1000 - (now - this.timestamps[0]);
+      await new Promise(resolve => setTimeout(resolve, waitMs));
     }
-
-    this.timestamps.push(Date.now());
   }
 }
 

@@ -7,6 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **`comment threads <page_id>`**: every open comment thread on a page, grouped by `discussion_id`. It walks the whole block tree (tables, toggles and nested lists included, child pages excluded) and lists comments on each block, since comments hang off blocks and not the page. For each thread it gives the block id and type, the block text as anchor (`--anchor-length`), the exact commented text for inline comments (`quote`, from the page Markdown's `<span discussion-urls>`), and the messages with author, date and text. Output as text, `--llm` or `--json`. Requests run in parallel (`--concurrency`, default 3) under the 3 req/s client limit. Threads on deleted blocks are listed too and marked `block_deleted`: Notion keeps their comments open, but the page no longer shows them (10 of 39 on the test page). A block that fails is reported under `errors` and the scan goes on. The page Markdown alone cannot replace the walk: on a real 392-block page it marked 21 of 39 open threads, because block-level comments have no span.
+- **`comment reply <discussion_id> -t …`**: reply to a thread (`-m` for Markdown, `--dry-run`).
+- **`comment update <comment_id> -t …`**: replace a comment's text through `PATCH /v1/comments/{id}` (`-m`, `--dry-run`). Notion only allows this on comments the integration created, and the error now says so.
+- **`comment list --page <id>` / `--block <id>`**, the same as the positional id and consistent with `comment create --page`. `comment list` also prints each comment's discussion id.
+
+### Not added
+
+- **Resolving or reopening a thread.** The public API has no endpoint for it in any version up to `2026-12-01`, and `GET /v1/comments` returns only un-resolved comments ([list comments](https://developers.notion.com/reference/list-comments), [working with comments](https://developers.notion.com/docs/working-with-comments)). Notion's hosted MCP server has `notion-set-discussion-resolved` ([changelog, 2026-10-13](https://developers.notion.com/page/changelog)).
+
+### Fixed
+
+- **The rate limiter let concurrent requests through in bursts.** Callers waiting for the same one-second window all woke together and sent at once. They now queue, so no window holds more than 3 requests however many run in parallel.
+- **`page edit --find` gave Notion's bare "No matches found" when the text crosses inline markup.** Notion matches `old_str` against the raw page Markdown, where commented text is wrapped in `<span discussion-urls="…">`, coloured text in `<span color="…">`, and bold in `**`. When the text is visible on the page but interrupted that way, the error now names the markup and prints the raw fragment to search for or to rebuild with its tags.
+- **A mention of a page whose title contains a newline split the block** when read as Markdown, so a numbered list restarted (seen in production: a title starting with `\n\n🧍`). `page read`, `export` and `backup` now collapse whitespace inside `<mention-…>` text; Notion resolves mentions by url, so the text is display-only. Page titles are printed on one line too (`page read` heading, search and list output).
+- **A deleted `dist/` or `node_modules/` crashed the CLI with a Node stack trace.** The binaries now point to `bin/notion.js`, a dependency-free launcher that prints `cd <repo> && pnpm install && pnpm build` instead. An existing global link must be refreshed once (`pnpm link --global`) to pick it up.
+
 ## [0.22.0] - 2026-12-11
 
 ### Changed

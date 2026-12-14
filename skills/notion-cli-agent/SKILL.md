@@ -162,6 +162,21 @@ notion comment create --page <page_id> -t "Screenshot" --attach shot.png   # max
 URL imports need a filename with an extension. If the URL ends in a bare ID:
 `notion file import <url> --content-type image/jpeg` → reuse the printed ID as the source.
 
+### Comment threads
+```bash
+notion comment threads <page_id> --llm         # open threads: discussion, block, anchor, quote, messages
+notion comment reply <discussion_id> -t "Done" # --dry-run to preview, -m for Markdown
+notion comment update <comment_id> -t "Fixed"  # only comments this integration created
+notion comment list --page <page_id>           # comments on one page/block, not its children
+```
+`threads` makes one request per block (3 req/s): a 700-block page takes about 4 minutes.
+`deleted_block` threads hang off deleted blocks: still open, not visible on the page.
+The public API cannot resolve or reopen a thread. Notion's MCP tool `notion-set-discussion-resolved` can.
+
+`page edit --find` matches the raw page Markdown. Visible text that crosses a comment
+anchor (`<span discussion-urls>`), a colour span, a mention or `**bold**` does not match there.
+The error shows the raw fragment: search a shorter fragment, or pass the raw fragment and keep its tags.
+
 ### Batch (minimize tool calls)
 ```bash
 notion batch --dry-run --data '[

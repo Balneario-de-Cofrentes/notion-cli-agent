@@ -6,6 +6,7 @@ import * as fs from 'fs';
 import { getClient, type NotionClient } from '../client.js';
 import { formatOutput, formatPageTitle, parseProperties, propsIncludePeople } from '../utils/format.js';
 import { markdownToBlocks } from '../utils/markdown.js';
+import { explainUnmatchedFind } from '../utils/notion-markdown.js';
 import { blocksToMarkdownAsync, fetchAllBlocks, getPageMarkdown, replacePageMarkdown, updatePageMarkdown, getPageTitle, isParentDatabase, getParentDatabaseId, resolvePropertyName, buildClearPayload, buildTrashPayload, buildBlockPosition } from '../utils/notion-helpers.js';
 import { getDatabaseSchema } from '../utils/database-resolver.js';
 import { normalizeNotionId } from '../utils/workspace-resolver.js';
@@ -566,7 +567,15 @@ export function registerPagesCommand(program: Command): void {
           console.log('\nDry run - no changes made');
           return;
         }
-        await updatePageMarkdown(client, pageId, options.find, newText, !!options.replaceAll);
+        try {
+          await updatePageMarkdown(client, pageId, options.find, newText, !!options.replaceAll);
+        } catch (error) {
+          if (!/No matches found/.test((error as Error).message)) throw error;
+          // Notion matches old_str against the raw page Markdown; explain when the
+          // text is visible but interrupted there by a comment anchor, colour, etc.
+          const { markdown } = await getPageMarkdown(client, pageId);
+          throw new Error(explainUnmatchedFind(markdown, options.find) ?? (error as Error).message);
+        }
         console.log(`Replaced "${options.find}" with "${newText}"${options.replaceAll ? ' (all occurrences)' : ''}`);
         return;
       }

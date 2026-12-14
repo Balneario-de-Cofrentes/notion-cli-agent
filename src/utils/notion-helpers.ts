@@ -7,6 +7,7 @@
  *
  * Exported functions:
  *   - fetchAllBlocks(client, blockId)           → Block[]   (paginated child block fetcher)
+ *   - getBlockPlainText(block)                   → string    (visible text of one block, no children)
  *   - blocksToMarkdownAsync(client, blockId)     → string    (recursive async blocks → markdown)
  *   - getPageTitle(page)                         → string    (extract title from page properties)
  *   - getDbTitle(db)                             → string    (extract title from database)
@@ -18,8 +19,9 @@
  */
 
 import type { getClient } from '../client.js';
-import type { Block, Page, Database, PaginatedResponse } from '../types/notion.js';
+import type { Block, Page, Database, PaginatedResponse, RichText } from '../types/notion.js';
 import { getBlockContent } from './markdown.js';
+import { normalizeMentionWhitespace } from './notion-markdown.js';
 
 // ─── Block Fetching ─────────────────────────────────────────────────────────
 
@@ -45,6 +47,26 @@ export async function fetchAllBlocks(
   } while (cursor);
 
   return blocks;
+}
+
+/**
+ * Visible text of a single block (not its children): its rich text, the cells
+ * of a table row joined with " | ", or its caption. Empty for blocks without text.
+ */
+export function getBlockPlainText(block: Block): string {
+  const data = block[block.type] as {
+    rich_text?: RichText[];
+    cells?: RichText[][];
+    caption?: RichText[];
+    title?: string;
+    expression?: string;
+  } | undefined;
+  if (!data) return '';
+  const plain = (rt: RichText[]) => rt.map(t => t.plain_text).join('');
+  if (data.rich_text?.length) return plain(data.rich_text);
+  if (data.cells) return data.cells.map(plain).join(' | ');
+  if (data.caption?.length) return plain(data.caption);
+  return data.title ?? data.expression ?? '';
 }
 
 // ─── Blocks → Markdown (async, recursive) ──────────────────────────────────
@@ -91,6 +113,7 @@ export async function blocksToMarkdownAsync(
 /**
  * Fetch page content as markdown via the native Notion API endpoint.
  * Single API call, returns enhanced markdown with Notion-flavored XML tags.
+ * Mention text is collapsed to one line (see normalizeMentionWhitespace).
  * Requires API version 2026-03-11+.
  */
 export async function getPageMarkdown(
@@ -102,7 +125,7 @@ export async function getPageMarkdown(
     truncated: boolean;
     unknown_block_ids?: string[];
   };
-  return { markdown: result.markdown, truncated: result.truncated };
+  return { markdown: normalizeMentionWhitespace(result.markdown), truncated: result.truncated };
 }
 
 /**
@@ -145,14 +168,23 @@ export async function updatePageMarkdown(
  * Extract the plain-text title from a Notion page's properties.
  * Returns 'Untitled' if no title property is found or it is empty.
  */
-export function getPageTitle(page: Page): string {
-  for (const value of Object.values(page.properties)) {
+export function getPageTitle(page: Pick<Page, 'properties'>): string {
+  for (const value of Object.values(page.properties ?? {})) {
     const prop = value as { type: string; title?: { plain_text: string }[] };
     if (prop.type === 'title' && prop.title) {
-      return prop.title.map(t => t.plain_text).join('') || 'Untitled';
+      return singleLine(prop.title.map(t => t.plain_text).join('')) || 'Untitled';
     }
   }
   return 'Untitled';
+}
+
+/**
+ * Drop line breaks a title may carry ("\nRetirar el guante…"): at the ends they
+ * vanish, inside they become one space. Titles are printed on one line
+ * (headings, lists, --llm output), where a newline would break the layout.
+ */
+function singleLine(text: string): string {
+  return text.replace(/^\s*\n\s*|\s*\n\s*$/g, '').replace(/\s*\n\s*/g, ' ');
 }
 
 /**

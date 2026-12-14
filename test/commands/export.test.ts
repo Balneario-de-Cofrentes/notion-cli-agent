@@ -109,6 +109,7 @@ describe('Export Command', () => {
 
     it('should include frontmatter with --obsidian', async () => {
       mockClient.get.mockImplementation(async (path: string) => {
+        if (path.endsWith('/markdown')) return mockMarkdownResponse;
         if (path.startsWith('pages/')) return mockPageWithBlocks;
         if (path.startsWith('blocks/')) return mockBlocks;
         throw new Error('Unexpected path');

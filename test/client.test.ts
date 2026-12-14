@@ -289,6 +289,35 @@ describe('NotionClient', () => {
     });
   });
 
+  describe('Rate limiting', () => {
+    it('holds concurrent requests to the per-second budget instead of releasing them in a burst', async () => {
+      vi.useFakeTimers();
+      try {
+        const { NotionClient } = await import('../src/client');
+        const client = new NotionClient({ token: 'test_token', requestsPerSecond: 2 });
+        const sentAt: number[] = [];
+        global.fetch = vi.fn().mockImplementation(async () => {
+          sentAt.push(Date.now());
+          return { ok: true, status: 200, headers: new Headers(), json: async () => ({}) };
+        });
+        const start = Date.now();
+
+        const requests = Array.from({ length: 6 }, () => client.get('users/me'));
+        await vi.advanceTimersByTimeAsync(5000);
+        await Promise.all(requests);
+
+        const offsets = sentAt.map(t => t - start);
+        expect(offsets).toHaveLength(6);
+        // No sliding one-second window may contain more than 2 requests
+        for (let i = 2; i < offsets.length; i++) {
+          expect(offsets[i] - offsets[i - 2]).toBeGreaterThanOrEqual(1000);
+        }
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+  });
+
   describe('Convenience Methods', () => {
     it('should call request() with GET method', async () => {
       const { NotionClient } = await import('../src/client');

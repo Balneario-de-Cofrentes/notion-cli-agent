@@ -1,7 +1,8 @@
 /**
  * Formatting utilities for CLI output
  */
-import { getPropertyValue } from './notion-helpers.js';
+import { getPageTitle, getPropertyValue } from './notion-helpers.js';
+import type { Page } from '../types/notion.js';
 import {
   resolvePeopleValue,
   loadCachedDirectory,
@@ -67,22 +68,7 @@ export function formatResultsAsDelimited(
 }
 
 export function formatPageTitle(page: unknown): string {
-  const p = page as {
-    properties?: Record<string, {
-      type: string;
-      title?: Array<{ plain_text: string }>;
-    }>;
-  };
-
-  if (!p.properties) return 'Untitled';
-
-  // Find title property
-  for (const prop of Object.values(p.properties)) {
-    if (prop.type === 'title' && prop.title) {
-      return prop.title.map(t => t.plain_text).join('') || 'Untitled';
-    }
-  }
-  return 'Untitled';
+  return getPageTitle(page as Pick<Page, 'properties'>);
 }
 
 export function formatDatabaseTitle(db: unknown): string {
