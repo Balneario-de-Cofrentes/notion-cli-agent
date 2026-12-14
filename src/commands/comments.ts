@@ -24,6 +24,7 @@ import {
 } from '../utils/comment-threads.js';
 import type { PaginatedResponse } from '../types/notion.js';
 import { setDiscussionResolved } from '../utils/notion-mcp.js';
+import { readWebStore, setDiscussionResolvedViaWeb } from '../utils/notion-web.js';
 
 /** Comment content as the API expects it: Markdown, or a single plain text run. */
 function buildCommentContent(text: string, markdown?: boolean): Record<string, unknown> {
@@ -250,7 +251,8 @@ export function registerCommentsCommand(program: Command): void {
   for (const [name, resolved] of [['resolve', true], ['reopen', false]] as const) {
     comments
       .command(`${name} <discussion_id...>`)
-      .description(`${resolved ? 'Resolve' : 'Reopen'} comment threads (needs "notion mcp login" or NOTION_MCP_TOKEN)`)
+      .description(`${resolved ? 'Resolve' : 'Reopen'} comment threads (via Notion MCP, or the web session from "notion web login")`)
+      .option('--via <backend>', 'mcp (Business/Enterprise) or web (token_v2 cookie). Default: web if a web session is stored, else mcp')
       .option('--dry-run', 'List the threads without changing them')
       .option('-j, --json', 'Output JSON')
       .action(withErrorHandler(async (discussionIds: string[], options) => {
@@ -258,15 +260,20 @@ export function registerCommentsCommand(program: Command): void {
           for (const id of discussionIds) console.log(`Would ${name} discussion ${id}`);
           return;
         }
+        const via = options.via ?? (readWebStore() ? 'web' : 'mcp');
+        if (via !== 'mcp' && via !== 'web') throw new Error('--via must be mcp or web');
+        const apply = via === 'web'
+          ? async (id: string) => { await setDiscussionResolvedViaWeb(id, resolved); return `resolved=${resolved}`; }
+          : (id: string) => setDiscussionResolved(id, resolved);
         const results: Array<{ discussion_id: string; ok: boolean; message: string }> = [];
         for (const id of discussionIds) {
           try {
-            results.push({ discussion_id: id, ok: true, message: await setDiscussionResolved(id, resolved) });
+            results.push({ discussion_id: id, ok: true, message: await apply(id) });
           } catch (error) {
             const message = (error as Error).message;
             results.push({ discussion_id: id, ok: false, message });
             // Auth problems will fail every remaining id the same way
-            if (/Not signed in|sign-in expired|NOTION_MCP_TOKEN was rejected/.test(message)) break;
+            if (/Not signed in|sign-in expired|NOTION_MCP_TOKEN was rejected|No Notion web session|token_v2 cookie \(401\)/.test(message)) break;
           }
         }
         if (options.json) {

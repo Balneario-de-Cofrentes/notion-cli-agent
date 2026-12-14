@@ -7,6 +7,8 @@ describe('Comments Command', () => {
   let mockClient: any;
   let mockFS: Map<string, Buffer>;
   let setDiscussionResolved: ReturnType<typeof vi.fn>;
+  let setDiscussionResolvedViaWeb: ReturnType<typeof vi.fn>;
+  let webSession: unknown;
 
   beforeEach(async () => {
     vi.resetModules();
@@ -42,6 +44,9 @@ describe('Comments Command', () => {
 
     setDiscussionResolved = vi.fn();
     vi.doMock('../../src/utils/notion-mcp', () => ({ setDiscussionResolved }));
+    webSession = null;
+    setDiscussionResolvedViaWeb = vi.fn();
+    vi.doMock('../../src/utils/notion-web', () => ({ readWebStore: () => webSession, setDiscussionResolvedViaWeb }));
 
     // Import command and register it
     const { registerCommentsCommand } = await import('../../src/commands/comments');
@@ -469,6 +474,31 @@ describe('Comments Command', () => {
         { discussion_id: 'd2', ok: true, message: 'ok' },
       ]);
       expect(console.error).toHaveBeenCalledWith('Error:', '1 of 2 discussion(s) not resolved');
+    });
+
+    it('uses the web session when one is stored', async () => {
+      webSession = { token_v2: 'x', user_id: 'u', origin: 'o' };
+      setDiscussionResolvedViaWeb.mockResolvedValue({ resolved: true });
+
+      await program.parseAsync(['node', 'test', 'comment', 'resolve', 'd1']);
+
+      expect(setDiscussionResolvedViaWeb).toHaveBeenCalledWith('d1', true);
+      expect(setDiscussionResolved).not.toHaveBeenCalled();
+    });
+
+    it('--via mcp overrides a stored web session', async () => {
+      webSession = { token_v2: 'x', user_id: 'u', origin: 'o' };
+      setDiscussionResolved.mockResolvedValue('ok');
+
+      await program.parseAsync(['node', 'test', 'comment', 'resolve', 'd1', '--via', 'mcp']);
+
+      expect(setDiscussionResolved).toHaveBeenCalledWith('d1', true);
+      expect(setDiscussionResolvedViaWeb).not.toHaveBeenCalled();
+    });
+
+    it('rejects an unknown --via', async () => {
+      await expect(program.parseAsync(['node', 'test', 'comment', 'resolve', 'd1', '--via', 'v3'])).rejects.toThrow('process.exit(1)');
+      expect(console.error).toHaveBeenCalledWith('Error:', '--via must be mcp or web');
     });
 
     it('stops at the first auth failure instead of repeating it for every thread', async () => {
