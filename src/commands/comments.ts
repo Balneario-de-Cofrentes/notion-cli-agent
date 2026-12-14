@@ -2,9 +2,9 @@
  * Comments commands — list, read, create, reply to and edit comments, and list
  * a page's open threads.
  *
- * Resolving or reopening a thread is not offered: the public API has no
- * endpoint for it, and GET /v1/comments returns only un-resolved comments
- * (https://developers.notion.com/reference/list-comments).
+ * Resolving or reopening a thread goes through Notion's hosted MCP server: the
+ * REST API has no endpoint for it (https://developers.notion.com/reference/list-comments
+ * returns only un-resolved comments). See utils/notion-mcp.ts.
  */
 import { Command } from 'commander';
 import { getClient } from '../client.js';
@@ -23,6 +23,7 @@ import {
   type NotionComment,
 } from '../utils/comment-threads.js';
 import type { PaginatedResponse } from '../types/notion.js';
+import { setDiscussionResolved } from '../utils/notion-mcp.js';
 
 /** Comment content as the API expects it: Markdown, or a single plain text run. */
 function buildCommentContent(text: string, markdown?: boolean): Record<string, unknown> {
@@ -244,4 +245,39 @@ export function registerCommentsCommand(program: Command): void {
 
       printWriteResult(comment, '✅ Comment updated', options.json);
     }));
+
+  // Resolve / reopen threads (via Notion MCP)
+  for (const [name, resolved] of [['resolve', true], ['reopen', false]] as const) {
+    comments
+      .command(`${name} <discussion_id...>`)
+      .description(`${resolved ? 'Resolve' : 'Reopen'} comment threads (needs "notion mcp login" or NOTION_MCP_TOKEN)`)
+      .option('--dry-run', 'List the threads without changing them')
+      .option('-j, --json', 'Output JSON')
+      .action(withErrorHandler(async (discussionIds: string[], options) => {
+        if (options.dryRun) {
+          for (const id of discussionIds) console.log(`Would ${name} discussion ${id}`);
+          return;
+        }
+        const results: Array<{ discussion_id: string; ok: boolean; message: string }> = [];
+        for (const id of discussionIds) {
+          try {
+            results.push({ discussion_id: id, ok: true, message: await setDiscussionResolved(id, resolved) });
+          } catch (error) {
+            const message = (error as Error).message;
+            results.push({ discussion_id: id, ok: false, message });
+            // Auth problems will fail every remaining id the same way
+            if (/Not signed in|sign-in expired|NOTION_MCP_TOKEN was rejected/.test(message)) break;
+          }
+        }
+        if (options.json) {
+          console.log(formatOutput(results));
+        } else {
+          for (const r of results) {
+            console.log(r.ok ? `✅ ${resolved ? 'Resolved' : 'Reopened'} ${r.discussion_id}` : `❌ ${r.discussion_id}: ${r.message}`);
+          }
+        }
+        const failed = discussionIds.length - results.filter(r => r.ok).length;
+        if (failed > 0) throw new Error(`${failed} of ${discussionIds.length} discussion(s) not ${resolved ? 'resolved' : 'reopened'}`);
+      }));
+  }
 }

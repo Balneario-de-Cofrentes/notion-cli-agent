@@ -7,16 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.23.0] - 2026-12-14
+
 ### Added
 
+- **`comment resolve <discussion_id...>` and `comment reopen`**, with `--dry-run` and `--json`. The REST API cannot change a discussion's state in any version up to `2026-12-01` ([list comments](https://developers.notion.com/reference/list-comments) returns only un-resolved comments), so these call `notion-set-discussion-resolved` on Notion's hosted MCP server ([reference](https://developers.notion.com/guides/mcp/tools-comments-reference); Business and Enterprise plans). Several ids per call; a failed id does not stop the rest, an auth failure does.
+- **`mcp login|status|logout`**: sign in to Notion MCP with OAuth (authorization code + PKCE, dynamic client registration, callback on `127.0.0.1:53682`, `--port`). Tokens are stored in `~/.config/notion/mcp.json` with mode 600, refreshed before they expire, and each rotated refresh token is written before use. `NOTION_MCP_TOKEN` (an MCP token from the Developer portal) takes precedence.
 - **`comment threads <page_id>`**: every open comment thread on a page, grouped by `discussion_id`. It walks the whole block tree (tables, toggles and nested lists included, child pages excluded) and lists comments on each block, since comments hang off blocks and not the page. For each thread it gives the block id and type, the block text as anchor (`--anchor-length`), the exact commented text for inline comments (`quote`, from the page Markdown's `<span discussion-urls>`), and the messages with author, date and text. Output as text, `--llm` or `--json`. Requests run in parallel (`--concurrency`, default 3) under the 3 req/s client limit. Threads on deleted blocks are listed too and marked `block_deleted`: Notion keeps their comments open, but the page no longer shows them (10 of 39 on the test page). A block that fails is reported under `errors` and the scan goes on. The page Markdown alone cannot replace the walk: on a real 392-block page it marked 21 of 39 open threads, because block-level comments have no span.
 - **`comment reply <discussion_id> -t …`**: reply to a thread (`-m` for Markdown, `--dry-run`).
 - **`comment update <comment_id> -t …`**: replace a comment's text through `PATCH /v1/comments/{id}` (`-m`, `--dry-run`). Notion only allows this on comments the integration created, and the error now says so.
 - **`comment list --page <id>` / `--block <id>`**, the same as the positional id and consistent with `comment create --page`. `comment list` also prints each comment's discussion id.
-
-### Not added
-
-- **Resolving or reopening a thread.** The public API has no endpoint for it in any version up to `2026-12-01`, and `GET /v1/comments` returns only un-resolved comments ([list comments](https://developers.notion.com/reference/list-comments), [working with comments](https://developers.notion.com/docs/working-with-comments)). Notion's hosted MCP server has `notion-set-discussion-resolved` ([changelog, 2026-10-13](https://developers.notion.com/page/changelog)).
 
 ### Fixed
 

@@ -171,7 +171,11 @@ notion comment list --page <page_id>           # comments on one page/block, not
 ```
 `threads` makes one request per block (3 req/s): a 700-block page takes about 4 minutes.
 `deleted_block` threads hang off deleted blocks: still open, not visible on the page.
-The public API cannot resolve or reopen a thread. Notion's MCP tool `notion-set-discussion-resolved` can.
+notion comment resolve <discussion_id...>      # also: reopen; --dry-run
+```
+Resolve/reopen go through Notion MCP (the REST API cannot): needs `notion mcp login` once
+(browser) or `NOTION_MCP_TOKEN`. Resolve a thread only when a person asked for it.
+```
 
 `page edit --find` matches the raw page Markdown. Visible text that crosses a comment
 anchor (`<span discussion-urls>`), a colour span, a mention or `**bold**` does not match there.

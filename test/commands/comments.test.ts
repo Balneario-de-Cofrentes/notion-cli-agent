@@ -6,6 +6,7 @@ describe('Comments Command', () => {
   let program: Command;
   let mockClient: any;
   let mockFS: Map<string, Buffer>;
+  let setDiscussionResolved: ReturnType<typeof vi.fn>;
 
   beforeEach(async () => {
     vi.resetModules();
@@ -38,6 +39,9 @@ describe('Comments Command', () => {
         open: vi.fn(),
       },
     }));
+
+    setDiscussionResolved = vi.fn();
+    vi.doMock('../../src/utils/notion-mcp', () => ({ setDiscussionResolved }));
 
     // Import command and register it
     const { registerCommentsCommand } = await import('../../src/commands/comments');
@@ -424,6 +428,56 @@ describe('Comments Command', () => {
       ).rejects.toThrow('process.exit(1)');
 
       expect(console.error).toHaveBeenCalledWith('Error:', '--concurrency must be a positive integer');
+    });
+  });
+
+  describe('comment resolve / reopen', () => {
+    it('resolves each discussion through Notion MCP', async () => {
+      setDiscussionResolved.mockResolvedValue('Discussion resolved');
+
+      await program.parseAsync(['node', 'test', 'comment', 'resolve', 'd1', 'd2']);
+
+      expect(setDiscussionResolved.mock.calls).toEqual([['d1', true], ['d2', true]]);
+      expect(console.log).toHaveBeenCalledWith('✅ Resolved d1');
+      expect(console.log).toHaveBeenCalledWith('✅ Resolved d2');
+    });
+
+    it('reopens with resolved=false', async () => {
+      setDiscussionResolved.mockResolvedValue('ok');
+
+      await program.parseAsync(['node', 'test', 'comment', 'reopen', 'd1']);
+
+      expect(setDiscussionResolved).toHaveBeenCalledWith('d1', false);
+      expect(console.log).toHaveBeenCalledWith('✅ Reopened d1');
+    });
+
+    it('changes nothing with --dry-run', async () => {
+      await program.parseAsync(['node', 'test', 'comment', 'resolve', 'd1', 'd2', '--dry-run']);
+
+      expect(setDiscussionResolved).not.toHaveBeenCalled();
+      expect(console.log).toHaveBeenCalledWith('Would resolve discussion d1');
+      expect(console.log).toHaveBeenCalledWith('Would resolve discussion d2');
+    });
+
+    it('keeps going after a failed thread and exits 1 with a count', async () => {
+      setDiscussionResolved.mockRejectedValueOnce(new Error('Notion MCP notion-set-discussion-resolved failed: not found')).mockResolvedValueOnce('ok');
+
+      await expect(program.parseAsync(['node', 'test', 'comment', 'resolve', 'd1', 'd2', '--json'])).rejects.toThrow('process.exit(1)');
+
+      expect(JSON.parse((console.log as any).mock.calls[0][0])).toEqual([
+        { discussion_id: 'd1', ok: false, message: 'Notion MCP notion-set-discussion-resolved failed: not found' },
+        { discussion_id: 'd2', ok: true, message: 'ok' },
+      ]);
+      expect(console.error).toHaveBeenCalledWith('Error:', '1 of 2 discussion(s) not resolved');
+    });
+
+    it('stops at the first auth failure instead of repeating it for every thread', async () => {
+      setDiscussionResolved.mockRejectedValue(new Error('Not signed in to Notion MCP. Run "notion mcp login"'));
+
+      await expect(program.parseAsync(['node', 'test', 'comment', 'resolve', 'd1', 'd2', 'd3'])).rejects.toThrow('process.exit(1)');
+
+      expect(setDiscussionResolved).toHaveBeenCalledTimes(1);
+      expect(console.error).toHaveBeenCalledWith('Error:', '3 of 3 discussion(s) not resolved');
     });
   });
 

@@ -48,6 +48,7 @@ import { registerDedupCommand } from './commands/dedup.js';
 import { registerDoctorCommand } from './commands/doctor.js';
 import { registerSyncCommand } from './commands/sync.js';
 import { registerListCommand } from './commands/list.js';
+import { registerMcpAuthCommand } from './commands/mcp-auth.js';
 import { checkForUpdateInBackground } from './utils/update-notifier.js';
 
 const program = new Command();
@@ -94,6 +95,7 @@ registerDedupCommand(program);
 registerDoctorCommand(program);
 registerSyncCommand(program);
 registerListCommand(program);
+registerMcpAuthCommand(program);
 registerHelpAgentCommand(program);
 
 // Raw API command for advanced users
