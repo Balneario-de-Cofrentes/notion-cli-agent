@@ -7,9 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.24.0] - 2026-12-15
+
 ### Added
 
-- **`web login|status|logout` and `comment resolve|reopen --via web`.** Notion MCP's `notion-set-discussion-resolved` needs a Business plan (it answers `plan_required` otherwise), so resolve and reopen can also go through Notion's internal web API (`/api/v3`, undocumented and unsupported) with the user's `token_v2` cookie. `web login` reads the cookie from stdin only and stores it in `~/.config/notion/web.json` with mode 600. The change is written with `saveTransactionsFanout` and read back; a discussion that still has the old state is reported as a failure. With a web session stored it is the default; `--via mcp|web` overrides.
+- **`web login|status|logout` and `comment resolve|reopen --via web`.** Notion MCP's `notion-set-discussion-resolved` needs a Business plan (it answers `plan_required` otherwise), so resolve and reopen can also go through Notion's internal web API (`/api/v3`, undocumented and unsupported) with the user's `token_v2` cookie. `web login` reads the cookie from stdin only and stores it in `~/.config/notion/web.json` with mode 600. The change is written with `saveTransactionsFanout` and read back; a discussion that still has the old state is reported as a failure. With a web session stored it is the default; `--via mcp|web` overrides. `web login` rejects text that cannot be a cookie value (spaces, non-ASCII) before calling Notion.
 
 ## [0.23.1] - 2026-12-15
 
