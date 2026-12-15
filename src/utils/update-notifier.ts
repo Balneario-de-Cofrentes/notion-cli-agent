@@ -10,7 +10,8 @@ import { homedir } from 'node:os';
 import { join, dirname } from 'node:path';
 
 const CHECK_INTERVAL_MS = 24 * 60 * 60 * 1000; // 24 hours
-const REGISTRY_URL = 'https://registry.npmjs.org/notion-cli-agent/latest';
+const PACKAGE_NAME = '@balneario/notion-cli-agent';
+const REGISTRY_URL = `https://registry.npmjs.org/${PACKAGE_NAME}/latest`;
 const CACHE_PATH = join(homedir(), '.config', 'notion', 'update-check.json');
 
 interface UpdateCache {
@@ -82,6 +83,6 @@ export function checkForUpdateInBackground(currentVersion: string): void {
 function printUpdateBanner(current: string, latest: string): void {
   process.stderr.write(
     `\n  Update available: ${current} → ${latest}\n` +
-    `  Run: npm install -g notion-cli-agent\n\n`,
+    `  Run: npm install -g ${PACKAGE_NAME}\n\n`,
   );
 }

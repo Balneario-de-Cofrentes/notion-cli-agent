@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.23.1] - 2026-12-15
+
+### Changed
+
+- **The npm package is now `@balneario/notion-cli-agent`**, published by the Balneario de Cofrentes organization. Install with `npm install -g @balneario/notion-cli-agent`; the `notion` and `notion-cli-agent` binaries keep their names. The unscoped `notion-cli-agent` package stops at 0.19.0 and is deprecated with a pointer here. The update notifier checks the new package.
+
 ## [0.23.0] - 2026-12-14
 
 ### Added

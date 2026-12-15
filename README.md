@@ -2,7 +2,7 @@
 
 > The most powerful command-line interface for Notion — built for AI agents first, humans too.
 
-[![npm version](https://img.shields.io/npm/v/notion-cli-agent.svg)](https://www.npmjs.com/package/notion-cli-agent)
+[![npm version](https://img.shields.io/npm/v/@balneario/notion-cli-agent.svg)](https://www.npmjs.com/package/@balneario/notion-cli-agent)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 
 notion-cli-agent is designed to be used by AI agents that need to read and write Notion workspaces — natural language queries, batch operations, `--llm` output mode, workspace introspection, and more. Works great for humans too.
@@ -14,7 +14,7 @@ notion-cli-agent is designed to be used by AI agents that need to read and write
 ### Quick start
 
 ```bash
-npm install -g notion-cli-agent
+npm install -g @balneario/notion-cli-agent
 export NOTION_TOKEN="ntn_your_token_here"
 
 # Full quick reference (read this first)
@@ -92,7 +92,7 @@ skills/
 ### From npm (recommended)
 
 ```bash
-npm install -g notion-cli-agent
+npm install -g @balneario/notion-cli-agent
 ```
 
 ### From source
