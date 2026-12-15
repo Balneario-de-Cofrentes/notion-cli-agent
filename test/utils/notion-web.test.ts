@@ -47,6 +47,16 @@ describe('loginWithCookie()', () => {
     expect(error.message).not.toContain('<!DOCTYPE');
     expect(readWebStore()).toBeNull();
   });
+
+  it('rejects text that cannot be a cookie value before calling Notion', async () => {
+    global.fetch = vi.fn() as any;
+    const { loginWithCookie } = await load();
+
+    await expect(loginWithCookie('➜  notion-cli-agent git:(main) pbpaste | notion web login'))
+      .rejects.toThrow('That is not a token_v2 cookie value');
+    await expect(loginWithCookie('   ')).rejects.toThrow('Empty token_v2.');
+    expect(global.fetch).not.toHaveBeenCalled();
+  });
 });
 
 describe('setDiscussionResolvedViaWeb()', () => {

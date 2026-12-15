@@ -79,6 +79,12 @@ async function post<T>(endpoint: string, body: unknown, auth: { token_v2: string
 export async function loginWithCookie(tokenV2: string): Promise<{ user_id: string; name?: string; email?: string }> {
   const token = tokenV2.trim().replace(/^token_v2=/, '');
   if (!token) throw new Error('Empty token_v2.');
+  if (/[\s;,"]/.test(token) || /[^\x21-\x7e]/.test(token)) {
+    throw new Error(
+      'That is not a token_v2 cookie value: it has spaces or characters a cookie cannot hold. ' +
+      'Copy only the value of the token_v2 cookie and pipe it in again.',
+    );
+  }
   const failures: string[] = [];
   for (const origin of WEB_ORIGINS) {
     try {
