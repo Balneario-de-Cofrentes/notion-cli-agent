@@ -174,7 +174,10 @@ notion comment list --page <page_id>           # comments on one page/block, not
 notion comment resolve <discussion_id...>      # also: reopen; --dry-run
 ```
 Resolve/reopen go through Notion MCP (the REST API cannot): needs `notion mcp login` once
-(browser) or `NOTION_MCP_TOKEN`. Resolve a thread only when a person asked for it.
+(browser) or `NOTION_MCP_TOKEN`, and a Business plan. Without it, the user can store their
+browser's `token_v2` cookie with `pbpaste | notion web login`; resolve/reopen then use that
+web session (`--via mcp|web` to choose). Never ask for the cookie in chat or pass it as an argument.
+Resolve a thread only when a person asked for it.
 ```
 
 `page edit --find` matches the raw page Markdown. Visible text that crosses a comment

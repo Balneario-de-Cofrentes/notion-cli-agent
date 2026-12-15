@@ -269,7 +269,7 @@ notion comment threads <page_id> --llm         # every open thread on the page
 notion comment reply <discussion_id> -t "Done" # -m for Markdown, --dry-run
 notion comment update <comment_id> -t "Fixed"  # only comments this integration created
 notion comment list --page <page_id>           # comments on the page itself (or <id>, --block <id>)
-notion comment resolve <discussion_id...>      # also: reopen; --dry-run (needs Notion MCP sign-in)
+notion comment resolve <discussion_id...>      # also: reopen; --dry-run, --via mcp|web
 ```
 
 `comment threads` walks every block of the page (tables, toggles and nested lists included) and groups the open comments by `discussion_id`. Each thread carries its block id and type, the block text as anchor, the exact commented text (`quote`) for inline comments, and each message with author, date and text. Threads on deleted blocks are marked `block_deleted` (`deleted_block` in `--llm`): Notion keeps them open, but the page does not show them. Output as text, `--llm` or `--json`.
@@ -285,6 +285,16 @@ notion mcp logout
 ```
 
 Or set `NOTION_MCP_TOKEN` to an MCP token a workspace owner creates with **New MCP token** in the Developer portal. The access token is refreshed on its own; a refresh token lasts at most 180 days.
+
+**Without Business, resolve through your web session.** On other plans Notion MCP answers `plan_required`, so the CLI can use the same internal API the Notion app uses (`/api/v3`), signed in with your browser's `token_v2` cookie:
+
+```bash
+pbpaste | notion web login   # copy the token_v2 cookie value first; stdin only, never a shell argument
+notion web status
+notion web logout
+```
+
+The cookie is stored in `~/.config/notion/web.json` (mode 600) and acts as you, with your full Notion access: keep it off shared machines and log out when done. This interface is undocumented and unsupported; Notion can change it without notice, and the CLI then fails with the error Notion returns. Each change is read back, so a call that did nothing is reported as a failure. With a web session stored, `comment resolve`/`reopen` use it; `--via mcp` or `--via web` picks one explicitly.
 
 ## 📎 Files & Attachments
 
@@ -906,6 +916,7 @@ Exposes 14 tools: `search`, `page_get`, `page_create`, `page_update`, `db_query`
 | **Blocks** | `block get`, `block list`, `block append`, `block update`, `block delete` |
 | **Comments** | `comment threads`, `comment list`, `comment get`, `comment create`, `comment reply`, `comment update`, `comment resolve`, `comment reopen` |
 | **MCP sign-in** | `mcp login`, `mcp status`, `mcp logout` |
+| **Web session** | `web login`, `web status`, `web logout` |
 | **Files** | `file upload`, `file import`, `file attach`, `file list`, `file get` |
 | **Users** | `user me`, `user list`, `user get`, `user resolve-guests` |
 | **Export** | `export page`, `export db` |
