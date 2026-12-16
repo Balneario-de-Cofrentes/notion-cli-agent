@@ -132,7 +132,9 @@ export async function collectPageThreads(
 
   const threadsOn = async (block: Block): Promise<CommentThread[]> => {
     try {
-      const comments = await limit(() => fetchAllComments(client, block.id));
+      // Listing a table also returns its rows' comments; each row lists its own.
+      const comments = (await limit(() => fetchAllComments(client, block.id)))
+        .filter(c => !c.parent?.block_id || c.parent.block_id === block.id);
       return groupIntoThreads(comments, { block_id: block.id, block_type: block.type, anchor: anchorOf(block) });
     } catch (error) {
       errors.push({ block_id: block.id, message: (error as Error).message });
@@ -213,6 +215,16 @@ export async function collectPageThreads(
     if (quote !== undefined) thread.quote = quote;
     return true;
   });
+
+  // A block listing can return a comment with empty rich_text that does have
+  // text: take it from the page listing, or else read the comment itself.
+  const pageText = new Map(pageComments.map(c => [c.id, commentText(c)]));
+  const blankMessages = threads.flatMap(thread => thread.comments).filter(message => !message.text);
+  await Promise.all(blankMessages.map(async message => {
+    message.text = pageText.get(message.id)
+      || await limit(() => client.get(`comments/${message.id}`) as Promise<NotionComment>)
+        .then(commentText, () => '');
+  }));
 
   return { page_id: pageId, blocks_scanned: blocksScanned, threads, errors };
 }

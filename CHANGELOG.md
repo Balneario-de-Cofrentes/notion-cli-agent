@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.24.1] - 2026-12-16
+
+### Fixed
+
+- **`comment threads` put row comments on the table and showed some messages empty.** Listing comments on a table also returns its rows' comments, so those threads were attached to the table with no anchor. Each comment now stays on its own block. Listing a block can also return a comment with empty `rich_text` that does have text (seen on 5 of 39 comments on a real page); the text is now taken from the page listing, or from `GET /v1/comments/{id}`.
+
 ## [0.24.0] - 2026-12-15
 
 ### Added

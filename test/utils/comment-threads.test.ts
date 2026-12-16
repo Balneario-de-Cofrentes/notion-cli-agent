@@ -131,6 +131,37 @@ describe('collectPageThreads()', () => {
     expect(result.threads[5]).toMatchObject({ anchor: 'Texto borrado', block_deleted: true });
   });
 
+  it('attributes a row comment that the table listing also returns to the row, not the table', async () => {
+    // Real API: GET /v1/comments?block_id=<table> also returns the comments of its rows
+    const client = createClient({
+      'comments:t1': async () => list([comment('c4', 'd4', 'r2', 'En tabla', '2026-10-18T08:00:00.000Z')]),
+    });
+    const result = await collectPageThreads(client as any, 'page-1', { concurrency: 3, anchorLength: 80 });
+
+    expect(result.threads.filter(t => t.discussion_id === 'd4')).toEqual([
+      expect.objectContaining({ block_id: 'r2', block_type: 'table_row', anchor: 'Leve | Resolver' }),
+    ]);
+  });
+
+  it('fills in comment text that a block listing returns empty, from the page listing or the comment itself', async () => {
+    // Real API: listing a block can return comments with rich_text [] that do have text
+    const blank = (c: ReturnType<typeof comment>) => ({ ...c, rich_text: [] });
+    const client = createClient({
+      'comments:p1': async () => list([
+        blank(comment('c1', 'd1', 'p1', '', '2026-10-15T06:38:00.000Z', 'Clara')),
+        blank(comment('c3', 'd2', 'p1', '', '2026-10-17T08:00:00.000Z')),
+      ]),
+      'comments:page-1': async () => list([comment('c1', 'd1', 'p1', 'Desde la página', '2026-10-15T06:38:00.000Z', 'Clara')]),
+      'comments/c3': async () => comment('c3', 'd2', 'p1', 'Desde el comentario', '2026-10-17T08:00:00.000Z'),
+    });
+    const result = await collectPageThreads(client as any, 'page-1', { concurrency: 3, anchorLength: 80 });
+
+    const text = (id: string) => result.threads.flatMap(t => t.comments).find(c => c.id === id)?.text;
+    expect(text('c1')).toBe('Desde la página');
+    expect(text('c3')).toBe('Desde el comentario');
+    expect(client.get).not.toHaveBeenCalledWith('comments/c1');
+  });
+
   it('keeps a thread on an unreadable block, typed "block"', async () => {
     const client = createClient({
       'comments:page-1': async () => list([comment('c9', 'd9', 'gone', 'x', '2026-10-20T08:00:00.000Z')]),
