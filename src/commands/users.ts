@@ -4,6 +4,7 @@
 import { Command } from 'commander';
 import { getClient } from '../client.js';
 import { formatOutput } from '../utils/format.js';
+import { createProgress } from '../utils/progress.js';
 import { withErrorHandler } from '../utils/command-handler.js';
 import {
   fishGuests,
@@ -114,7 +115,10 @@ export function registerUsersCommand(program: Command): void {
     .option('-j, --json', 'Output raw JSON')
     .action(withErrorHandler(async (options) => {
       const client = getClient();
-      const guests = await fishGuests(client);
+      const progress = createProgress(!options.json);
+      const guests = await fishGuests(client, {
+        onProgress: (scanned) => progress.update(`Looking for guest users: ${scanned} pages read`),
+      }).finally(() => progress.clear());
 
       if (options.json) {
         console.log(formatOutput({ guests, cache: getGuestsPath() }));

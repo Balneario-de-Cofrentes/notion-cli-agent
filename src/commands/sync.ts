@@ -9,7 +9,9 @@ import { getClient } from '../client.js';
 import { formatOutput } from '../utils/format.js';
 import { getDbTitle } from '../utils/notion-helpers.js';
 import { writeWorkspaceRegistry, getWorkspacePath } from '../utils/workspace-resolver.js';
-import { fishGuests } from '../utils/people-resolver.js';
+import { fishGuests, readGuests } from '../utils/people-resolver.js';
+import type { Guest } from '../utils/people-resolver.js';
+import { createProgress } from '../utils/progress.js';
 import { withErrorHandler } from '../utils/command-handler.js';
 import type { RegistryEntry } from '../utils/workspace-resolver.js';
 import type { Database } from '../types/notion.js';
@@ -83,29 +85,38 @@ export function registerSyncCommand(program: Command): void {
       const registry = [...hitsByDatabase].flatMap(([id, hits]) => toRegistryEntries(id, hits, now));
       writeWorkspaceRegistry(registry);
 
+      if (!options.json) {
+        console.log(`Synced ${hitsByDatabase.size} database(s) to ${getWorkspacePath()}\n`);
+        for (const entry of registry) {
+          console.log(`  ${entry.title.padEnd(30)} ${entry.id.slice(0, 8)}...`);
+        }
+        console.log(`\nYou can now use database names instead of UUIDs:`);
+        console.log(`  notion db query "${registry[0]?.title || 'My Database'}"`);
+        console.log(`  notion list`);
+      }
+
       // Guests aren't in the user list; fish their ids from page authorship so
-      // people properties can later be assigned by email/name. Non-fatal.
-      let guests: Array<{ id: string; name: string; email: string }> = [];
+      // people properties can later be assigned by email/name. Non-fatal, and
+      // slow the first time: it reads every page the integration can see.
+      const progress = createProgress(!options.json);
+      progress.update('Looking for guest users (Ctrl+C is safe)');
+      let guests: Guest[];
       try {
-        guests = await fishGuests(client);
+        guests = await fishGuests(client, {
+          incremental: true,
+          onProgress: (scanned) => progress.update(`Looking for guest users: ${scanned} pages read (Ctrl+C is safe)`),
+        });
       } catch {
-        // ignore — sync's primary job is the database registry
+        // sync's primary job is the database registry
+        guests = readGuests();
+      } finally {
+        progress.clear();
       }
 
       if (options.json) {
         console.log(formatOutput({ databases: registry, guests }));
-        return;
+      } else if (guests.length > 0) {
+        console.log(`\n${guests.length} guest user(s) known that "notion user list" does not show.`);
       }
-
-      console.log(`Synced ${hitsByDatabase.size} database(s) to ${getWorkspacePath()}\n`);
-      if (guests.length > 0) {
-        console.log(`Resolved ${guests.length} guest user(s) not visible in "notion user list".\n`);
-      }
-      for (const entry of registry) {
-        console.log(`  ${entry.title.padEnd(30)} ${entry.id.slice(0, 8)}...`);
-      }
-      console.log(`\nYou can now use database names instead of UUIDs:`);
-      console.log(`  notion db query "${registry[0]?.title || 'My Database'}"`);
-      console.log(`  notion list`);
     }));
 }

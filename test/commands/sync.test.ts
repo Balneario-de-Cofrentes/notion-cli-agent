@@ -49,6 +49,7 @@ describe('Sync Command', () => {
 
     vi.doMock('../../src/utils/people-resolver', () => ({
       fishGuests: vi.fn().mockResolvedValue([]),
+      readGuests: () => [{ id: 'g', name: 'Cached', email: '' }],
     }));
 
     const { registerSyncCommand } = await import('../../src/commands/sync');
@@ -142,6 +143,32 @@ describe('Sync Command', () => {
     await program.parseAsync(['node', 'test', 'sync']);
 
     expect(written()[0].id).toBe('ds-orphan');
+  });
+
+  it('prints the databases before looking for guests', async () => {
+    const { fishGuests } = await import('../../src/utils/people-resolver');
+    let printedBefore: string[] = [];
+    vi.mocked(fishGuests).mockImplementationOnce(async () => {
+      printedBefore = vi.mocked(console.log).mock.calls.map(([line]) => String(line));
+      return [];
+    });
+    mockClient.post.mockResolvedValue({ results: [dataSourceResult('ds-1', 'First', 'db-1')], has_more: false });
+
+    await program.parseAsync(['node', 'test', 'sync']);
+
+    expect(fishGuests).toHaveBeenCalledWith(mockClient, expect.objectContaining({ incremental: true }));
+    expect(printedBefore.join('\n')).toContain('Synced 1 database(s)');
+  });
+
+  it('reports the cached guests when the search for new ones fails', async () => {
+    const { fishGuests } = await import('../../src/utils/people-resolver');
+    vi.mocked(fishGuests).mockRejectedValueOnce(new Error('network'));
+    mockClient.post.mockResolvedValue({ results: [dataSourceResult('ds-1', 'First', 'db-1')], has_more: false });
+
+    await program.parseAsync(['node', 'test', 'sync', '--json']);
+
+    expect(console.log).toHaveBeenCalledTimes(1);
+    expect(JSON.parse(vi.mocked(console.log).mock.calls[0][0]).guests).toEqual([{ id: 'g', name: 'Cached', email: '' }]);
   });
 
   it('follows pagination across pages of search results', async () => {
