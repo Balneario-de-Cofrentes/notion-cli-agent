@@ -257,6 +257,10 @@ export function resolveDatabaseInput(input: string): string {
 
   const candidates = [ciMatch, substring, exact].find(c => c.length > 1) ?? [];
   if (candidates.length > 1) {
+    // Several aliases of the same target are not ambiguous.
+    const targets = new Set(candidates.map(targetId));
+    if (targets.size === 1) return [...targets][0];
+
     // Several sources of one database: hand over the database, and the
     // database resolver lists its sources and asks for --data-source-id.
     if (candidates.every(db => db.id === candidates[0].id)) return candidates[0].id;

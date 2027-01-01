@@ -158,6 +158,15 @@ describe('resolveDatabaseInput() — databases with several data sources', () =>
     ]);
   });
 
+  it('accepts a name shared by two aliases of the same source', () => {
+    const custom = {
+      a: { id: 'db-1', title: 'Board (Tasks)' },
+      b: { id: 'ds-1', title: 'Board (Tasks)' },
+    };
+    readFixture(sources, { custom });
+    expect(resolver.resolveDatabaseInput('Board (Tasks)')).toBe('ds-1');
+  });
+
   it('leaves a curated database unbound when no source carries its title', () => {
     readFixture(sources, { custom: { board: { id: 'db-1', title: 'Renamed' } } });
     expect(resolver.resolveDatabaseInput('board')).toBe('db-1');
