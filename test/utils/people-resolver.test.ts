@@ -192,6 +192,68 @@ describe('fishGuests()', () => {
   });
 });
 
+describe('fishGuests() — incremental', () => {
+  const LAST_WALK = '2026-11-10T12:00:00.000Z';
+  const cached = { id: 'cached-guest', name: 'Cached', email: '' };
+  const edited = (last_edited_time: string, id = SERGIO.id) => ({ created_by: { id }, last_edited_time });
+
+  /** Serves the given search pages in order, always claiming there are more. */
+  function makeClient(...pages: unknown[][]) {
+    const post = vi.fn();
+    for (const results of pages) post.mockResolvedValueOnce({ results, has_more: true, next_cursor: 'next' });
+    post.mockResolvedValue({ results: [], has_more: false });
+    return { post, get: vi.fn().mockResolvedValue(SERGIO) };
+  }
+
+  beforeEach(() => {
+    fileStore[mod.getGuestsPath()] = JSON.stringify({ guests: [cached], updatedAt: LAST_WALK });
+  });
+
+  it('stops at the first page that predates the last walk and returns every cached guest', async () => {
+    const client = makeClient(
+      [edited('2026-12-01T00:00:00.000Z'), edited('2026-11-01T00:00:00.000Z')],
+      [edited('2026-10-01T00:00:00.000Z')],
+      [edited('2026-09-01T00:00:00.000Z')],
+    );
+    const onProgress = vi.fn();
+
+    const guests = await mod.fishGuests(client as any, { members: [], incremental: true, onProgress });
+
+    expect(client.post).toHaveBeenCalledTimes(2);
+    expect(client.post).toHaveBeenCalledWith('search', expect.objectContaining({
+      sort: { timestamp: 'last_edited_time', direction: 'descending' },
+    }));
+    expect(onProgress.mock.calls).toEqual([[2], [3]]);
+    expect(guests.map(g => g.id)).toEqual(['cached-guest', SERGIO.id]);
+  });
+
+  it('moves the mark to the start of the walk even when it finds nobody', async () => {
+    const before = Date.now();
+    await mod.fishGuests(makeClient([]) as any, { members: [], incremental: true });
+    const { updatedAt } = JSON.parse(fileStore[mod.getGuestsPath()]);
+    expect(Date.parse(updatedAt)).toBeGreaterThanOrEqual(before);
+  });
+
+  it('leaves the mark alone when the walk is interrupted', async () => {
+    const client = makeClient([edited('2026-12-01T00:00:00.000Z')]);
+    client.post.mockReset().mockRejectedValue(new Error('network'));
+    await expect(mod.fishGuests(client as any, { members: [], incremental: true })).rejects.toThrow('network');
+    expect(JSON.parse(fileStore[mod.getGuestsPath()]).updatedAt).toBe(LAST_WALK);
+  });
+
+  it('reads everything without the option, and without a previous walk', async () => {
+    const old = [edited('2020-01-01T00:00:00.000Z')];
+    const full = makeClient(old, old);
+    await mod.fishGuests(full as any, { members: [] });
+    expect(full.post).toHaveBeenCalledTimes(3);
+
+    fileStore = {};
+    const first = makeClient(old, old);
+    await mod.fishGuests(first as any, { members: [], incremental: true });
+    expect(first.post).toHaveBeenCalledTimes(3);
+  });
+});
+
 describe('resolvePeopleValue()', () => {
   const dir = {
     members: [MEMBER],

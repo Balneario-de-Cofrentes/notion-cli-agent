@@ -144,6 +144,21 @@ describe('Sync Command', () => {
     expect(written()[0].id).toBe('ds-orphan');
   });
 
+  it('prints the databases before looking for guests', async () => {
+    const { fishGuests } = await import('../../src/utils/people-resolver');
+    vi.mocked(fishGuests).mockImplementationOnce(async (_client, options) => {
+      expect(options?.incremental).toBe(true);
+      expect(console.log).toHaveBeenCalledWith(expect.stringContaining('Synced 1 database(s)'));
+      return [];
+    });
+    mockClient.post.mockResolvedValue({ results: [dataSourceResult('ds-1', 'First', 'db-1')], has_more: false });
+
+    await program.parseAsync(['node', 'test', 'sync']);
+
+    expect(fishGuests).toHaveBeenCalledTimes(1);
+    expect.assertions(3);
+  });
+
   it('follows pagination across pages of search results', async () => {
     mockClient.post
       .mockResolvedValueOnce({
