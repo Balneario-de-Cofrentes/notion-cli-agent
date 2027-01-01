@@ -118,8 +118,7 @@ export function registerUsersCommand(program: Command): void {
       const progress = createProgress(!options.json);
       const guests = await fishGuests(client, {
         onProgress: (scanned) => progress.update(`Looking for guest users: ${scanned} pages read`),
-      });
-      progress.clear();
+      }).finally(() => progress.clear());
 
       if (options.json) {
         console.log(formatOutput({ guests, cache: getGuestsPath() }));

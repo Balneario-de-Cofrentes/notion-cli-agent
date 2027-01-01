@@ -22,6 +22,7 @@
 import { readFileSync, writeFileSync, mkdirSync, existsSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join, dirname } from 'node:path';
+import { isNotFound } from './database-resolver.js';
 import { isNotionUUID } from './workspace-resolver.js';
 
 // ─── Types ──────────────────────────────────────────────────────────────────
@@ -44,6 +45,14 @@ export interface Guest {
 interface GuestsCache {
   guests: Guest[];
   updatedAt: string;
+  /**
+   * When the last complete walk started; incremental walks go back to here.
+   * Caches from before v0.25.1 lack it (their `updatedAt` is the *end* of a
+   * walk, which would hide edits made during it), so they get a full walk.
+   */
+  walkStartedAt?: string;
+  /** Ids seen in pages whose lookup failed for a passing reason, to retry. */
+  pendingIds?: string[];
 }
 
 /** Directory of resolvable people: live members + cached guests. */
@@ -81,22 +90,31 @@ export function readGuests(): Guest[] {
 
 /**
  * Persist guests to the cache, merging/deduping with any existing entries by
- * id. The newest write wins for a duplicate id. `updatedAt` is when the walk
- * that found them started: an incremental walk goes back to that point.
+ * id. The newest write wins for a duplicate id. `walk` records a complete walk.
  */
-export function writeGuests(guests: Guest[], updatedAt = new Date()): Guest[] {
+export function writeGuests(
+  guests: Guest[],
+  walk: Pick<GuestsCache, 'walkStartedAt' | 'pendingIds'> = {},
+): Guest[] {
   const path = getGuestsPath();
   const dir = dirname(path);
   if (!existsSync(dir)) {
     mkdirSync(dir, { recursive: true });
   }
 
+  const previous = readCache();
   const merged = new Map<string, Guest>();
   for (const g of readGuests()) merged.set(g.id, g);
   for (const g of guests) merged.set(g.id, g);
 
   const result = [...merged.values()];
-  const cache: GuestsCache = { guests: result, updatedAt: updatedAt.toISOString() };
+  const cache: GuestsCache = {
+    walkStartedAt: previous.walkStartedAt,
+    pendingIds: previous.pendingIds,
+    ...walk,
+    guests: result,
+    updatedAt: new Date().toISOString(),
+  };
   writeFileSync(path, JSON.stringify(cache, null, 2) + '\n', 'utf-8');
   return result;
 }
@@ -147,7 +165,8 @@ export interface FishGuestsOptions {
   persist?: boolean;
   /**
    * Only look at what was edited since the last complete walk, and return every
-   * cached guest. An unedited page cannot carry an id that walk did not see.
+   * cached guest. Misses what changes without an edit: old pages newly shared
+   * with the integration, or a member turned guest. A full walk finds those.
    */
   incremental?: boolean;
   /** Called after each search page with the number of items read so far. */
@@ -168,8 +187,11 @@ export async function fishGuests(
   client: PeopleClient,
   options: FishGuestsOptions = {},
 ): Promise<Guest[]> {
-  const startedAt = new Date();
-  const lastWalk = options.incremental ? Date.parse(readCache().updatedAt ?? '') : NaN;
+  const walkStartedAt = new Date().toISOString();
+  const cache = readCache();
+  const lastWalk = options.incremental && Array.isArray(cache.guests)
+    ? Date.parse(cache.walkStartedAt ?? '')
+    : NaN;
   const isSeen = (item: SearchResult['results'][number]): boolean =>
     Date.parse(item.last_edited_time ?? '') < lastWalk - INCREMENTAL_MARGIN_MS;
 
@@ -177,7 +199,7 @@ export async function fishGuests(
   const memberIds = new Set(members.map(m => m.id));
 
   // Collect every distinct creator/editor id across all search results.
-  const candidateIds = new Set<string>();
+  const candidateIds = new Set((cache.pendingIds ?? []).filter(id => !memberIds.has(id)));
   let scanned = 0;
   let cursor: string | undefined;
   do {
@@ -205,12 +227,15 @@ export async function fishGuests(
   // Resolve each candidate; keep type:person non-members (= guests). Some guests
   // expose no email, so we don't require one — they still resolve by name.
   const guests: Guest[] = [];
+  const pendingIds: string[] = [];
   for (const id of candidateIds) {
     let user: NotionUser;
     try {
       user = await client.get<NotionUser>(`users/${id}`);
-    } catch {
-      continue; // id no longer resolvable (deleted user, revoked guest, etc.)
+    } catch (error) {
+      // A 404 is final (deleted user, revoked guest); anything else may pass.
+      if (!isNotFound(error)) pendingIds.push(id);
+      continue;
     }
     if (user.type !== 'person') continue;
     if (memberIds.has(user.id)) continue;
@@ -221,7 +246,7 @@ export async function fishGuests(
     });
   }
 
-  const known = options.persist === false ? guests : writeGuests(guests, startedAt);
+  const known = options.persist === false ? guests : writeGuests(guests, { walkStartedAt, pendingIds });
   return options.incremental ? known : guests;
 }
 

@@ -49,6 +49,7 @@ describe('Sync Command', () => {
 
     vi.doMock('../../src/utils/people-resolver', () => ({
       fishGuests: vi.fn().mockResolvedValue([]),
+      readGuests: () => [{ id: 'g', name: 'Cached', email: '' }],
     }));
 
     const { registerSyncCommand } = await import('../../src/commands/sync');
@@ -146,17 +147,28 @@ describe('Sync Command', () => {
 
   it('prints the databases before looking for guests', async () => {
     const { fishGuests } = await import('../../src/utils/people-resolver');
-    vi.mocked(fishGuests).mockImplementationOnce(async (_client, options) => {
-      expect(options?.incremental).toBe(true);
-      expect(console.log).toHaveBeenCalledWith(expect.stringContaining('Synced 1 database(s)'));
+    let printedBefore: string[] = [];
+    vi.mocked(fishGuests).mockImplementationOnce(async () => {
+      printedBefore = vi.mocked(console.log).mock.calls.map(([line]) => String(line));
       return [];
     });
     mockClient.post.mockResolvedValue({ results: [dataSourceResult('ds-1', 'First', 'db-1')], has_more: false });
 
     await program.parseAsync(['node', 'test', 'sync']);
 
-    expect(fishGuests).toHaveBeenCalledTimes(1);
-    expect.assertions(3);
+    expect(fishGuests).toHaveBeenCalledWith(mockClient, expect.objectContaining({ incremental: true }));
+    expect(printedBefore.join('\n')).toContain('Synced 1 database(s)');
+  });
+
+  it('reports the cached guests when the search for new ones fails', async () => {
+    const { fishGuests } = await import('../../src/utils/people-resolver');
+    vi.mocked(fishGuests).mockRejectedValueOnce(new Error('network'));
+    mockClient.post.mockResolvedValue({ results: [dataSourceResult('ds-1', 'First', 'db-1')], has_more: false });
+
+    await program.parseAsync(['node', 'test', 'sync', '--json']);
+
+    expect(console.log).toHaveBeenCalledTimes(1);
+    expect(JSON.parse(vi.mocked(console.log).mock.calls[0][0]).guests).toEqual([{ id: 'g', name: 'Cached', email: '' }]);
   });
 
   it('follows pagination across pages of search results', async () => {

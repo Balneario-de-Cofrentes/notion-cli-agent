@@ -197,6 +197,8 @@ describe('fishGuests() — incremental', () => {
   const cached = { id: 'cached-guest', name: 'Cached', email: '' };
   const edited = (last_edited_time: string, id = SERGIO.id) => ({ created_by: { id }, last_edited_time });
 
+  const cache = () => JSON.parse(fileStore[mod.getGuestsPath()]);
+
   /** Serves the given search pages in order, always claiming there are more. */
   function makeClient(...pages: unknown[][]) {
     const post = vi.fn();
@@ -206,7 +208,7 @@ describe('fishGuests() — incremental', () => {
   }
 
   beforeEach(() => {
-    fileStore[mod.getGuestsPath()] = JSON.stringify({ guests: [cached], updatedAt: LAST_WALK });
+    fileStore[mod.getGuestsPath()] = JSON.stringify({ guests: [cached], updatedAt: LAST_WALK, walkStartedAt: LAST_WALK });
   });
 
   it('stops at the first page that predates the last walk and returns every cached guest', async () => {
@@ -230,15 +232,44 @@ describe('fishGuests() — incremental', () => {
   it('moves the mark to the start of the walk even when it finds nobody', async () => {
     const before = Date.now();
     await mod.fishGuests(makeClient([]) as any, { members: [], incremental: true });
-    const { updatedAt } = JSON.parse(fileStore[mod.getGuestsPath()]);
-    expect(Date.parse(updatedAt)).toBeGreaterThanOrEqual(before);
+    expect(Date.parse(cache().walkStartedAt)).toBeGreaterThanOrEqual(before);
   });
 
-  it('leaves the mark alone when the walk is interrupted', async () => {
+  it('leaves the mark alone when the walk is interrupted halfway', async () => {
     const client = makeClient([edited('2026-12-01T00:00:00.000Z')]);
-    client.post.mockReset().mockRejectedValue(new Error('network'));
+    client.post.mockRejectedValueOnce(new Error('network'));
     await expect(mod.fishGuests(client as any, { members: [], incremental: true })).rejects.toThrow('network');
-    expect(JSON.parse(fileStore[mod.getGuestsPath()]).updatedAt).toBe(LAST_WALK);
+    expect(client.post).toHaveBeenCalledTimes(2);
+    expect(cache().walkStartedAt).toBe(LAST_WALK);
+  });
+
+  it('overlaps with the last walk by ten minutes', async () => {
+    const client = makeClient([edited('2026-11-10T11:51:00.000Z')], [edited('2026-11-10T11:49:00.000Z')], [edited('2026-11-10T11:48:00.000Z')]);
+    await mod.fishGuests(client as any, { members: [], incremental: true });
+    expect(client.post).toHaveBeenCalledTimes(2);
+  });
+
+  it('retries on the next walk a guest whose lookup failed, and forgets a 404', async () => {
+    const failing = makeClient([edited('2026-12-01T00:00:00.000Z'), edited('2026-12-01T00:00:00.000Z', 'gone')]);
+    failing.get.mockImplementation(async (path: string) => {
+      throw new Error(`Notion API Error (${path === 'users/gone' ? 404 : 503})`);
+    });
+    await mod.fishGuests(failing as any, { members: [], incremental: true });
+    expect(cache().pendingIds).toEqual([SERGIO.id]);
+
+    const guests = await mod.fishGuests(makeClient([]) as any, { members: [], incremental: true });
+    expect(guests.map(g => g.id)).toContain(SERGIO.id);
+    expect(cache().pendingIds).toEqual([]);
+  });
+
+  it.each([
+    ['a cache from before v0.25.1', { guests: [cached], updatedAt: LAST_WALK }],
+    ['a cache without guests', { updatedAt: LAST_WALK, walkStartedAt: LAST_WALK }],
+  ])('does a full walk with %s', async (_name, stored) => {
+    fileStore[mod.getGuestsPath()] = JSON.stringify(stored);
+    const client = makeClient([edited('2020-01-01T00:00:00.000Z')], [edited('2020-01-01T00:00:00.000Z')]);
+    await mod.fishGuests(client as any, { members: [], incremental: true });
+    expect(client.post).toHaveBeenCalledTimes(3);
   });
 
   it('reads everything without the option, and without a previous walk', async () => {

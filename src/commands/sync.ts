@@ -9,7 +9,7 @@ import { getClient } from '../client.js';
 import { formatOutput } from '../utils/format.js';
 import { getDbTitle } from '../utils/notion-helpers.js';
 import { writeWorkspaceRegistry, getWorkspacePath } from '../utils/workspace-resolver.js';
-import { fishGuests } from '../utils/people-resolver.js';
+import { fishGuests, readGuests } from '../utils/people-resolver.js';
 import type { Guest } from '../utils/people-resolver.js';
 import { createProgress } from '../utils/progress.js';
 import { withErrorHandler } from '../utils/command-handler.js';
@@ -100,16 +100,18 @@ export function registerSyncCommand(program: Command): void {
       // slow the first time: it reads every page the integration can see.
       const progress = createProgress(!options.json);
       progress.update('Looking for guest users (Ctrl+C is safe)');
-      let guests: Guest[] = [];
+      let guests: Guest[];
       try {
         guests = await fishGuests(client, {
           incremental: true,
           onProgress: (scanned) => progress.update(`Looking for guest users: ${scanned} pages read (Ctrl+C is safe)`),
         });
       } catch {
-        // ignore — sync's primary job is the database registry
+        // sync's primary job is the database registry
+        guests = readGuests();
+      } finally {
+        progress.clear();
       }
-      progress.clear();
 
       if (options.json) {
         console.log(formatOutput({ databases: registry, guests }));

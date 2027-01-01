@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- **`notion sync` looked hung on large workspaces.** After saving the databases it read every page to find guest users, in silence and from scratch each time: many minutes. It now prints the databases first, shows progress, and only reads pages edited since the last complete search. The first search still reads everything; interrupting it loses no databases. `notion user resolve-guests` still does a full search, now with progress. `sync --json` returns every known guest in `guests`.
+- **`notion sync` looked hung on large workspaces.** After saving the databases it read every page to find guest users, in silence and from scratch each time: many minutes. It now prints the databases first, shows progress, and only reads pages edited since the last complete search. The first search with this version still reads everything; interrupting it loses no databases. A guest whose lookup fails is retried on the next run. `notion user resolve-guests` still does a full search, now with progress; use it after sharing old pages with the integration, which an incremental search does not see. `sync --json` returns every known guest in `guests` and prints no progress.
 
 ## [0.25.0] - 2027-01-01
 

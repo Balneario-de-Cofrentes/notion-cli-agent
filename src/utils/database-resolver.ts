@@ -142,7 +142,7 @@ function buildResolved(
 }
 
 /** True for a Notion 404, whether the status rides on the error or the message. */
-function isNotFound(error: unknown): boolean {
+export function isNotFound(error: unknown): boolean {
   if ((error as { status?: number } | null)?.status === 404) return true;
   return error instanceof Error && error.message.includes('Notion API Error (404)');
 }
