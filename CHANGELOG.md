@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.25.0] - 2027-01-01
+
 ### Fixed
 
 - **A name now resolves to its own data source when the database has several** (follow-up to #60). Looking up such a database by name always stopped at "has N data sources, use --data-source-id". `notion sync` now records each titled data source with its `dataSourceId`, so `notion db query "Inventario hardware"` goes straight to that source. Databases with one data source are unaffected. If a name matches several sources of the same database, the CLI still lists them and asks. Aliases in `databases`/`custom` use the source that carries their title. Run `notion sync` once to pick this up.
