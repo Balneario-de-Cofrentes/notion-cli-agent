@@ -170,6 +170,8 @@ notion stats overview "OKRs"
 
 All database commands accept both UUIDs and names. Name resolution uses case-insensitive matching with substring fallback. If a name is ambiguous, the CLI shows candidates and asks you to be more specific.
 
+When a database has several data sources, each titled one is listed under its own name and the name leads to that source. To pick another, pass `--data-source-id <id>`.
+
 ---
 
 ## 📖 Usage Guide

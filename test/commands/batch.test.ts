@@ -61,6 +61,7 @@ describe('Batch Command', () => {
     });
 
     it('should execute create page operation', async () => {
+      setupDatabaseResolution(mockClient);
       mockClient.post.mockResolvedValue({ id: 'new-page', url: 'https://notion.so/new-page' });
 
       const operations = [{
@@ -77,7 +78,7 @@ describe('Batch Command', () => {
       await program.parseAsync(['node', 'test', 'batch', '--data', JSON.stringify(operations)]);
 
       expect(mockClient.post).toHaveBeenCalledWith('pages', expect.objectContaining({
-        parent: { database_id: 'db-123' },
+        parent: { type: 'data_source_id', data_source_id: 'ds-456' },
         properties: expect.any(Object),
       }));
     });
@@ -173,7 +174,8 @@ describe('Batch Command', () => {
     });
 
     it('should handle mixed operations in sequence', async () => {
-      mockClient.get.mockResolvedValue(mockPage);
+      mockClient.get.mockResolvedValueOnce(mockPage);
+      setupDatabaseResolution(mockClient);
       mockClient.post.mockResolvedValue({ id: 'new-page' });
       mockClient.patch.mockResolvedValue(mockPage);
 
@@ -185,7 +187,9 @@ describe('Batch Command', () => {
 
       await program.parseAsync(['node', 'test', 'batch', '--data', JSON.stringify(operations)]);
 
-      expect(mockClient.get).toHaveBeenCalledTimes(1);
+      expect(mockClient.get.mock.calls.map(([path]: [string]) => path)).toEqual([
+        'pages/page-1', 'databases/db-123', 'data_sources/ds-456',
+      ]);
       expect(mockClient.post).toHaveBeenCalledTimes(1);
       expect(mockClient.patch).toHaveBeenCalledTimes(1);
     });

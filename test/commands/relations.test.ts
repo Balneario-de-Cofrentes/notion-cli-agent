@@ -114,6 +114,24 @@ describe('Relations Command', () => {
       expect(console.log).toHaveBeenCalledWith(expect.stringContaining('Potential Mentions'));
     });
 
+    it('should find relations through the data source the page lives in', async () => {
+      mockClient.get.mockImplementation(async (path: string) => {
+        if (path === 'pages/target-123') return { ...mockPage, id: 'target-123' };
+        if (path === 'data_sources/ds-456') {
+          return {
+            ...mockDataSource,
+            properties: { Related: { id: 'rel', type: 'relation', relation: { data_source_id: 'ds-456' } } },
+          };
+        }
+        throw new Error(`Notion API Error (404): ${path}`);
+      });
+      mockClient.post.mockResolvedValue({ results: [] });
+
+      await program.parseAsync(['node', 'test', 'relations', 'backlinks', 'target-123']);
+
+      expect(mockClient.post).toHaveBeenCalledWith('data_sources/ds-456/query', expect.anything());
+    });
+
     it('should output JSON with --json', async () => {
       const targetPage = { ...mockPage, id: 'target-123' };
 

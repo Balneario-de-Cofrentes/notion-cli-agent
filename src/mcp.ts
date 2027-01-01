@@ -11,7 +11,7 @@ import { createRequire } from 'node:module';
 import { execFileSync } from 'node:child_process';
 import { createMcpServer } from 'mcp-stdio';
 import { initClient, getClient } from './client.js';
-import { getDatabaseSchema, queryDatabase } from './utils/database-resolver.js';
+import { dataSourceParent, getDatabaseSchema, queryDatabase } from './utils/database-resolver.js';
 import { resolveDatabaseInput, isNotionUUID } from './utils/workspace-resolver.js';
 import { getPageTitle, getDbTitle, fetchAllBlocks, getPageMarkdown, buildTrashPayload } from './utils/notion-helpers.js';
 import {
@@ -156,7 +156,7 @@ export async function startMcpServer(): Promise<void> {
           };
 
           const body: Record<string, unknown> = {
-            parent: { database_id: parentId },
+            parent: dataSourceParent(db.id),
             properties,
           };
           if (params.markdown) {

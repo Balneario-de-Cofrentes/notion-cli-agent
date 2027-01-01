@@ -240,7 +240,7 @@ describe('Template Command', () => {
       ]);
 
       expect(mockClient.post).toHaveBeenCalledWith('pages', expect.objectContaining({
-        parent: { database_id: 'db-123' },
+        parent: { type: 'data_source_id', data_source_id: 'ds-456' },
         properties: expect.objectContaining({
           Name: { title: [{ text: { content: 'My New Page' } }] },
         }),

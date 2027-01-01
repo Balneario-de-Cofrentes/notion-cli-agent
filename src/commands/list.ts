@@ -5,7 +5,7 @@
  */
 import { Command } from 'commander';
 import { formatOutput } from '../utils/format.js';
-import { listKnownDatabases, readWorkspace } from '../utils/workspace-resolver.js';
+import { listKnownDatabases, readWorkspace, targetId } from '../utils/workspace-resolver.js';
 
 export function registerListCommand(program: Command): void {
   program
@@ -34,7 +34,7 @@ export function registerListCommand(program: Command): void {
       }
 
       if (options.idsOnly) {
-        for (const db of databases) console.log(db.id);
+        for (const id of new Set(databases.map(db => db.id))) console.log(id);
         return;
       }
 
@@ -49,7 +49,7 @@ export function registerListCommand(program: Command): void {
       for (const db of databases) {
         const role = db.role ? db.role.padEnd(12) : ''.padEnd(12);
         const title = db.title.padEnd(30);
-        const idShort = db.id.slice(0, 8) + '...';
+        const idShort = targetId(db).slice(0, 8) + '...';
         const tag = db.source === 'registry' ? '' : ` [${db.source}]`;
         console.log(`  ${role} ${title} ${idShort}${tag}`);
       }

@@ -7,8 +7,8 @@ import { getClient, type NotionClient } from '../client.js';
 import { formatOutput, formatPageTitle, parseProperties, propsIncludePeople } from '../utils/format.js';
 import { markdownToBlocks } from '../utils/markdown.js';
 import { explainUnmatchedFind } from '../utils/notion-markdown.js';
-import { blocksToMarkdownAsync, fetchAllBlocks, getPageMarkdown, replacePageMarkdown, updatePageMarkdown, getPageTitle, isParentDatabase, getParentDatabaseId, resolvePropertyName, buildClearPayload, buildTrashPayload, buildBlockPosition } from '../utils/notion-helpers.js';
-import { getDatabaseSchema } from '../utils/database-resolver.js';
+import { blocksToMarkdownAsync, fetchAllBlocks, getPageMarkdown, replacePageMarkdown, updatePageMarkdown, getPageTitle, isParentDatabase, resolvePropertyName, buildClearPayload, buildTrashPayload, buildBlockPosition } from '../utils/notion-helpers.js';
+import { getPageParentSchema, resolvePageParent } from '../utils/database-resolver.js';
 import { normalizeNotionId } from '../utils/workspace-resolver.js';
 import { loadPeopleDirectory } from '../utils/people-resolver.js';
 import { withErrorHandler } from '../utils/command-handler.js';
@@ -144,27 +144,10 @@ export function registerPagesCommand(program: Command): void {
     .action(withErrorHandler(async (options) => {
       const client = getClient();
 
-      const parent = options.parentType === 'page'
-          ? { page_id: options.parent }
-          : { database_id: options.parent };
-
         const properties: Record<string, unknown> = {};
 
-        // Fetch database schema once if parent is a database and we need it
-        // (for title auto-detection or property type resolution)
-        let db: { properties: Record<string, { type: string }> } | null = null;
-        const needsSchema = options.parentType === 'database' && (
-          (options.title && !options.titleProp) || options.prop || options.attach
-        );
-        if (needsSchema) {
-          try {
-            db = await getDatabaseSchema(client, options.parent) as {
-              properties: Record<string, { type: string }>;
-            };
-          } catch {
-            // Fall back to heuristic parsing / common defaults
-          }
-        }
+        // Without a schema, fall back to heuristic parsing / common defaults
+        const { parent, schema: db } = await resolvePageParent(client, options.parent, options.parentType);
 
         // Handle title - auto-detect title property name from database schema
         if (options.title) {
@@ -263,13 +246,10 @@ export function registerPagesCommand(program: Command): void {
           if (!titlePropName) {
             try {
               const page = await client.get(`pages/${pageId}`) as Page;
-              const parentDbId = getParentDatabaseId(page.parent);
-              if (isParentDatabase(page.parent) && parentDbId) {
+              if (isParentDatabase(page.parent)) {
                 detectedParentType = 'database';
-                const db = await getDatabaseSchema(client, parentDbId) as {
-                  properties: Record<string, { type: string }>;
-                };
-                for (const [name, prop] of Object.entries(db.properties)) {
+                const db = await getPageParentSchema(client, page.parent);
+                for (const [name, prop] of Object.entries(db?.properties ?? {})) {
                   if (prop.type === 'title') {
                     titlePropName = name;
                     break;
@@ -296,12 +276,7 @@ export function registerPagesCommand(program: Command): void {
         if (options.prop || options.attach || (options.clearProp && options.clearProp.length > 0)) {
           try {
             const pg = await client.get(`pages/${pageId}`) as Page;
-            const parentDbId = getParentDatabaseId(pg.parent);
-            if (parentDbId) {
-              db = await getDatabaseSchema(client, parentDbId) as {
-                properties: Record<string, { type: string }>;
-              };
-            }
+            db = await getPageParentSchema(client, pg.parent);
           } catch {
             // If we can't fetch schema, fall back to heuristic parsing
           }

@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.25.0] - 2027-01-01
+
+### Fixed
+
+- **A name now resolves to its own data source when the database has several** (follow-up to #60). Looking up such a database by name always stopped at "has N data sources, use --data-source-id". `notion sync` now records each titled data source with its `dataSourceId`, so `notion db query "Inventario hardware"` goes straight to that source. Databases with one data source are unaffected. If a name matches several sources of the same database, the CLI still lists them and asks. Aliases in `databases`/`custom` use the source that carries their title. Run `notion sync` once to pick this up.
+- **Pages are created in the resolved data source.** `page create`, `template use`, `duplicate page`, `batch` create, `import obsidian`, `import csv` and the MCP `page_create` tool sent `parent.database_id`, which Notion rejects for a database with several data sources, and `--data-source-id` was ignored. They now send `parent.data_source_id`. A `--data-source-id` that cannot be read is an error, and a database with several sources and none chosen lists them.
+- **`page update` and `relations backlinks` read the schema of the page's own data source.** In a database with several, `page update --title` fell back to a property called `Name`, `--prop` guessed types, and `relations backlinks` failed.
+
+### Changed
+
+- `notion list` shows one row per titled data source of a multi-source database, and `--json` includes `dataSourceId`. `--ids-only` still prints each database id once.
+
 ## [0.24.1] - 2026-12-16
 
 ### Fixed

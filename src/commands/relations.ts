@@ -5,7 +5,7 @@ import { Command } from 'commander';
 import { getClient } from '../client.js';
 import { formatOutput } from '../utils/format.js';
 import { getPageTitle, isParentDatabase, getParentDatabaseId } from '../utils/notion-helpers.js';
-import { getDatabaseSchema, queryDatabase } from '../utils/database-resolver.js';
+import { getPageParentSchema, queryDatabase } from '../utils/database-resolver.js';
 import { withErrorHandler } from '../utils/command-handler.js';
 import type { Page, Database, PropertySchema, Block } from '../types/notion.js';
 
@@ -47,10 +47,8 @@ export function registerRelationsCommand(program: Command): void {
         }) as { results: Page[] };
         
         // Strategy 2: Check relation properties in the same database
-        const parentDbId = getParentDatabaseId(targetPage.parent);
-        if (parentDbId) {
-          const db = await getDatabaseSchema(client, parentDbId);
-          
+        const db = await getPageParentSchema(client, targetPage.parent);
+        if (db) {
           // Find relation properties that point to this database
           for (const [propName, schema] of Object.entries(db.properties)) {
             if (schema.type === 'relation') {

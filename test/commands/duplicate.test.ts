@@ -42,7 +42,7 @@ describe('Duplicate Command', () => {
 
       expect(mockClient.get).toHaveBeenCalledWith('pages/page-123');
       expect(mockClient.post).toHaveBeenCalledWith('pages', expect.objectContaining({
-        parent: { database_id: 'db-123' },
+        parent: { type: 'data_source_id', data_source_id: 'ds-456' },
         properties: expect.objectContaining({
           Name: expect.objectContaining({
             title: expect.arrayContaining([
