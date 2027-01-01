@@ -4,7 +4,7 @@
 import { Command } from 'commander';
 import { getClient } from '../client.js';
 import { fetchAllBlocks, getPageTitle, getDbTitle, isParentDatabase, getParentDatabaseId } from '../utils/notion-helpers.js';
-import { getDatabaseSchema, queryAllPages } from '../utils/database-resolver.js';
+import { dataSourceParent, getDatabaseSchema, queryAllPages, resolvePageParent } from '../utils/database-resolver.js';
 import { withErrorHandler } from '../utils/command-handler.js';
 import { resolveDatabaseInput } from '../utils/workspace-resolver.js';
 import type { Block, Page, Database } from '../types/notion.js';
@@ -93,15 +93,15 @@ export function registerDuplicateCommand(program: Command): void {
         const sourceTitle = getPageTitle(sourcePage);
         
         // Determine parent
-        let parent: { database_id: string } | { page_id: string };
+        let parent: Record<string, string>;
         
         if (options.to) {
-          parent = options.parentType === 'page'
-            ? { page_id: options.to }
-            : { database_id: options.to };
+          ({ parent } = await resolvePageParent(client, options.to, options.parentType));
         } else {
           // Use same parent as source
-          if (isParentDatabase(sourcePage.parent)) {
+          if (sourcePage.parent.data_source_id) {
+            parent = dataSourceParent(sourcePage.parent.data_source_id);
+          } else if (isParentDatabase(sourcePage.parent)) {
             parent = { database_id: getParentDatabaseId(sourcePage.parent)! };
           } else {
             parent = { page_id: sourcePage.parent.page_id! };

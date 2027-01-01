@@ -6,7 +6,7 @@ import { getClient } from '../client.js';
 import * as fs from 'fs';
 import * as path from 'path';
 import { markdownToBlocks } from '../utils/markdown.js';
-import { getDatabaseSchema } from '../utils/database-resolver.js';
+import { dataSourceParent, getDatabaseSchema } from '../utils/database-resolver.js';
 import { replacePageMarkdown } from '../utils/notion-helpers.js';
 import { withErrorHandler } from '../utils/command-handler.js';
 import { resolveDatabaseInput } from '../utils/workspace-resolver.js';
@@ -308,7 +308,7 @@ export function registerImportCommand(program: Command): void {
 
             // Create page
             const pageData: Record<string, unknown> = {
-              parent: { database_id: options.to },
+              parent: dataSourceParent(db.id),
               properties,
             };
             
@@ -448,7 +448,7 @@ export function registerImportCommand(program: Command): void {
             }
             
             await client.post('pages', {
-              parent: { database_id: options.to },
+              parent: dataSourceParent(db.id),
               properties,
             });
             

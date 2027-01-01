@@ -16,7 +16,10 @@ import { join, dirname } from 'node:path';
 // ─── Types ──────────────────────────────────────────────────────────────────
 
 export interface RegistryEntry {
+  /** Database id. */
   id: string;
+  /** Set only when the database has several data sources: the one titled `title`. */
+  dataSourceId?: string;
   title: string;
   url?: string;
   syncedAt?: string;
@@ -42,6 +45,7 @@ interface WorkspaceState {
 
 export interface KnownDatabase {
   id: string;
+  dataSourceId?: string;
   title: string;
   source: 'databases' | 'custom' | 'registry';
   role?: string;
@@ -143,8 +147,10 @@ export function writeWorkspaceRegistry(entries: RegistryEntry[]): void {
 // ─── List all known databases ───────────────────────────────────────────────
 
 /**
- * Collect all databases from workspace state, deduped by ID.
- * Curated entries (databases/custom) take priority over registry.
+ * Collect all databases from workspace state, deduped by ID. Databases with
+ * several data sources appear once per source.
+ * Curated entries (databases/custom) take priority over registry, and adopt
+ * the data source that carries their title.
  * Accepts an optional pre-read state to avoid redundant disk reads.
  */
 export function listKnownDatabases(preloaded?: WorkspaceState | null): KnownDatabase[] {
@@ -173,11 +179,22 @@ export function listKnownDatabases(preloaded?: WorkspaceState | null): KnownData
   }
 
   if (state.registry) {
-    for (const entry of state.registry) {
-      if (entry.id && !seen.has(entry.id)) {
-        seen.add(entry.id);
-        results.push({ id: entry.id, title: entry.title, source: 'registry' });
-      }
+    for (const db of results) {
+      const sources = state.registry.filter(({ id, dataSourceId, title }) =>
+        dataSourceId && (dataSourceId === db.id || (id === db.id && title === db.title)));
+      // Sources sharing the title stay separate entries: never pick one silently.
+      if (sources.length !== 1) continue;
+
+      const [{ id, dataSourceId }] = sources;
+      Object.assign(db, { id, dataSourceId });
+      seen.add(dataSourceId!);
+    }
+
+    for (const { id, dataSourceId, title } of state.registry) {
+      const key = dataSourceId ?? id;
+      if (!id || seen.has(key)) continue;
+      seen.add(key);
+      results.push({ id, ...(dataSourceId && { dataSourceId }), title, source: 'registry' });
     }
   }
 
@@ -186,9 +203,16 @@ export function listKnownDatabases(preloaded?: WorkspaceState | null): KnownData
 
 // ─── Name resolution ────────────────────────────────────────────────────────
 
+/** The id commands work with: the data source when the name picks one of several. */
+export function targetId(db: KnownDatabase): string {
+  return db.dataSourceId ?? db.id;
+}
+
 /**
  * Resolve a database identifier that may be a UUID or a human-friendly name.
- * Returns a Notion UUID. Throws on ambiguous matches.
+ * Returns a database id, or a data_source id when the name belongs to one
+ * source of a multi-source database (database-resolver.ts accepts both).
+ * Throws on ambiguous matches.
  *
  * Resolution: UUID pass-through, then exact > case-insensitive > substring matching.
  */
@@ -219,22 +243,26 @@ export function resolveDatabaseInput(input: string): string {
   //    alias word (e.g. "Projects [Customer Journey]").
   const lowerInput = input.toLowerCase();
   const aliasMatch = all.filter(db => db.role && db.role.toLowerCase() === lowerInput);
-  if (aliasMatch.length === 1) return aliasMatch[0].id;
+  if (aliasMatch.length === 1) return targetId(aliasMatch[0]);
 
   const exact = all.filter(db => db.title === input);
-  if (exact.length === 1) return exact[0].id;
+  if (exact.length === 1) return targetId(exact[0]);
 
   const lower = input.toLowerCase();
   const ciMatch = all.filter(db => db.title.toLowerCase() === lower);
-  if (ciMatch.length === 1) return ciMatch[0].id;
+  if (ciMatch.length === 1) return targetId(ciMatch[0]);
 
   const substring = all.filter(db => db.title.toLowerCase().includes(lower));
-  if (substring.length === 1) return substring[0].id;
+  if (substring.length === 1) return targetId(substring[0]);
 
   const candidates = [ciMatch, substring, exact].find(c => c.length > 1) ?? [];
   if (candidates.length > 1) {
+    // Several sources of one database: hand over the database, and the
+    // database resolver lists its sources and asks for --data-source-id.
+    if (candidates.every(db => db.id === candidates[0].id)) return candidates[0].id;
+
     const list = candidates
-      .map(db => `  - ${db.title} (${db.id.slice(0, 8)}...)${db.role ? ` [${db.role}]` : ''}`)
+      .map(db => `  - ${db.title} (${targetId(db).slice(0, 8)}...)${db.role ? ` [${db.role}]` : ''}`)
       .join('\n');
     throw new Error(
       `Ambiguous database name "${input}". Did you mean:\n${list}\n\nUse a more specific name or pass the full database UUID.`,

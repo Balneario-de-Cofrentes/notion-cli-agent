@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { readFileSync } from 'node:fs';
 
 /**
  * Workspace resolver tests.
@@ -40,6 +41,9 @@ vi.mock('node:fs', async (importOriginal) => {
     readFileSync: vi.fn(() => JSON.stringify(WORKSPACE_FIXTURE)),
   };
 });
+
+const readFixture = (registry: unknown[], curated: Record<string, unknown> = {}) =>
+  vi.mocked(readFileSync).mockReturnValueOnce(JSON.stringify({ version: 1, registry, ...curated }));
 
 let resolver: typeof import('../../src/utils/workspace-resolver');
 
@@ -93,6 +97,70 @@ describe('resolveDatabaseInput() — alias resolution', () => {
   it('still reports ambiguity for a non-alias name that matches multiple titles', () => {
     // "Onboarding" only appears in one title, so use a substring matching both:
     expect(() => resolver.resolveDatabaseInput('Projects [')).toThrow(/Ambiguous/);
+  });
+});
+
+describe('resolveDatabaseInput() — databases with several data sources', () => {
+  const sources = [
+    { id: 'db-1', dataSourceId: 'ds-1', title: 'Board (Tasks)' },
+    { id: 'db-1', dataSourceId: 'ds-2', title: 'Board (Archive)' },
+  ];
+
+  it('resolves each name to its own data source', () => {
+    readFixture(sources);
+    expect(resolver.resolveDatabaseInput('Board (Tasks)')).toBe('ds-1');
+    readFixture(sources);
+    expect(resolver.resolveDatabaseInput('board (archive)')).toBe('ds-2');
+  });
+
+  it('returns the database when a name matches several of its sources, so the user is asked which', () => {
+    readFixture(sources);
+    expect(resolver.resolveDatabaseInput('Board')).toBe('db-1');
+  });
+
+  it('lists every source, with the database id as id', () => {
+    readFixture(sources);
+    expect(resolver.listKnownDatabases().map(({ id, title }) => ({ id, title }))).toEqual([
+      { id: 'db-1', title: 'Board (Tasks)' },
+      { id: 'db-1', title: 'Board (Archive)' },
+    ]);
+  });
+
+  it('stays ambiguous when the matches span databases', () => {
+    readFixture([...sources, { id: 'db-2', title: 'Board (Other)' }]);
+    expect(() => resolver.resolveDatabaseInput('Board')).toThrow(/Ambiguous/);
+  });
+
+  it('binds a curated database to the source that carries its title', () => {
+    const databases = { tasks: { id: 'db-1', title: 'Board (Tasks)' } };
+    for (const [name, expected] of [['tasks', 'ds-1'], ['Board (Tasks)', 'ds-1'], ['Board (Archive)', 'ds-2']]) {
+      readFixture(sources, { databases });
+      expect(resolver.resolveDatabaseInput(name)).toBe(expected);
+    }
+  });
+
+  it('does not bind a curated database when several sources share its title', () => {
+    const twins = sources.map(source => ({ ...source, title: 'Board' }));
+    const curated = { databases: { tasks: { id: 'db-1', title: 'Board' } } };
+    for (const name of ['tasks', 'Board']) {
+      readFixture(twins, curated);
+      expect(resolver.resolveDatabaseInput(name)).toBe('db-1');
+    }
+    readFixture(twins, curated);
+    expect(resolver.listKnownDatabases().map(db => db.dataSourceId)).toEqual([undefined, 'ds-1', 'ds-2']);
+  });
+
+  it('recognises a curated id that is a data_source id', () => {
+    readFixture(sources, { custom: { board: { id: 'ds-1', title: 'Board (Tasks)' } } });
+    expect(resolver.listKnownDatabases()).toEqual([
+      { id: 'db-1', dataSourceId: 'ds-1', title: 'Board (Tasks)', source: 'custom', role: 'board' },
+      { id: 'db-1', dataSourceId: 'ds-2', title: 'Board (Archive)', source: 'registry' },
+    ]);
+  });
+
+  it('leaves a curated database unbound when no source carries its title', () => {
+    readFixture(sources, { custom: { board: { id: 'db-1', title: 'Renamed' } } });
+    expect(resolver.resolveDatabaseInput('board')).toBe('db-1');
   });
 });
 

@@ -170,7 +170,7 @@ describe('Pages Command', () => {
       expect(mockClient.get).toHaveBeenCalledWith('databases/db-123');
       expect(mockClient.get).toHaveBeenCalledWith('data_sources/ds-456');
       expect(mockClient.post).toHaveBeenCalledWith('pages', {
-        parent: { database_id: 'db-123' },
+        parent: { type: 'data_source_id', data_source_id: 'ds-456' },
         properties: {
           'Task Name': {
             title: [{ text: { content: 'New Task' } }],
@@ -228,6 +228,54 @@ describe('Pages Command', () => {
       });
     });
 
+    it('should create the page in the data source when --parent is a data_source id', async () => {
+      mockClient.get.mockImplementation(async (path: string) => {
+        if (path === 'data_sources/ds-456') return mockDataSource;
+        throw Object.assign(new Error('Notion API Error (404): not found'), { status: 404 });
+      });
+      mockClient.post.mockResolvedValue(mockPage);
+
+      await program.parseAsync([
+        'node', 'test', 'page', 'create', '--parent', 'ds-456', '--title', 'X', '--title-prop', 'Name',
+      ]);
+
+      expect(mockClient.post).toHaveBeenCalledWith('pages', expect.objectContaining({
+        parent: { type: 'data_source_id', data_source_id: 'ds-456' },
+      }));
+    });
+
+    it('should create in the source given by --data-source-id, and fail if it does not exist', async () => {
+      const { setGlobalDataSourceId } = await import('../../src/utils/database-resolver');
+      const create = ['node', 'test', 'page', 'create', '--parent', 'db-123', '--title', 'X'];
+      mockClient.post.mockResolvedValue(mockPage);
+
+      setGlobalDataSourceId('ds-456');
+      mockClient.get.mockResolvedValueOnce(mockDataSource);
+      await program.parseAsync(create);
+      expect(mockClient.post).toHaveBeenCalledWith('pages', expect.objectContaining({
+        parent: { type: 'data_source_id', data_source_id: 'ds-456' },
+      }));
+
+      setGlobalDataSourceId('ds-typo');
+      mockClient.get.mockRejectedValueOnce(new Error('Notion API Error (404): not found'));
+      await expect(program.parseAsync(create)).rejects.toThrow('process.exit(1)');
+      expect(mockClient.post).toHaveBeenCalledTimes(1);
+    });
+
+    it('should list the data sources instead of creating when the database has several', async () => {
+      mockClient.get.mockResolvedValue({
+        ...mockMultiDsDatabase,
+        data_sources: [{ id: 'ds-1', name: 'One' }, { id: 'ds-2', name: 'Two' }],
+      });
+
+      await expect(program.parseAsync([
+        'node', 'test', 'page', 'create', '--parent', 'db-123', '--title', 'X',
+      ])).rejects.toThrow();
+
+      expect(console.error).toHaveBeenCalledWith('Error:', expect.stringContaining('--data-source-id'));
+      expect(mockClient.post).not.toHaveBeenCalled();
+    });
+
     it('should use database schema types for --prop when parent is database', async () => {
       // mockDatabase has Status as type 'status' and Priority as type 'select'
       setupDatabaseResolution(mockClient);
@@ -245,7 +293,7 @@ describe('Pages Command', () => {
       // Schema-aware: Status should use 'status' type (not 'select')
       // Priority stays 'select' because that's its actual schema type
       expect(mockClient.post).toHaveBeenCalledWith('pages', {
-        parent: { database_id: 'db-123' },
+        parent: { type: 'data_source_id', data_source_id: 'ds-456' },
         properties: {
           Name: {
             title: [{ text: { content: 'New Task' } }],
@@ -333,7 +381,7 @@ describe('Pages Command', () => {
       ]);
 
       expect(mockClient.post).toHaveBeenLastCalledWith('pages', {
-        parent: { database_id: 'db-123' },
+        parent: { type: 'data_source_id', data_source_id: 'ds-456' },
         properties: {
           Attachments: {
             files: [{ type: 'file_upload', file_upload: { id: 'up-s' }, name: 'spec.pdf' }],
@@ -478,7 +526,7 @@ describe('Pages Command', () => {
       mockFS.set('a.pdf', 'binary');
       mockFS.set('b.png', 'binary');
       mockClient.get.mockResolvedValueOnce(mockPage);
-      setupDatabaseResolution(mockClient, dbWithFilesProperty);
+      mockClient.get.mockResolvedValueOnce({ ...mockDataSource, properties: dbWithFilesProperty.properties });
       mockClient.post.mockResolvedValue({ id: 'up-x' });
       mockClient.postForm
         .mockResolvedValueOnce({ id: 'up-a', status: 'uploaded', filename: 'a.pdf' })
@@ -505,7 +553,7 @@ describe('Pages Command', () => {
     it('should reject --attach on a non-files property', async () => {
       mockFS.set('a.pdf', 'binary');
       mockClient.get.mockResolvedValueOnce(mockPage);
-      setupDatabaseResolution(mockClient, dbWithFilesProperty);
+      mockClient.get.mockResolvedValueOnce({ ...mockDataSource, properties: dbWithFilesProperty.properties });
 
       await expect(program.parseAsync([
         'node', 'test', 'page', 'update', 'page-123',
@@ -550,9 +598,12 @@ describe('Pages Command', () => {
     });
 
     it('should rename title by auto-detecting title property from parent database', async () => {
-      // First call: get page (to find parent DB), then resolver: discovery + schema
-      mockClient.get.mockResolvedValueOnce(mockPage);
-      setupDatabaseResolution(mockClient);
+      // The page names its data source: no discovery through databases/{id},
+      // which fails when the database has several sources.
+      const titleProp = { id: 'title', type: 'title', title: {} };
+      mockClient.get
+        .mockResolvedValueOnce(mockPage)
+        .mockResolvedValueOnce({ ...mockDataSource, properties: { Tarea: titleProp } });
       mockClient.patch.mockResolvedValue({ ...mockPage, id: 'page-123' });
 
       await program.parseAsync([
@@ -561,11 +612,11 @@ describe('Pages Command', () => {
       ]);
 
       expect(mockClient.get).toHaveBeenCalledWith('pages/page-123');
-      expect(mockClient.get).toHaveBeenCalledWith('databases/db-123');
+      expect(mockClient.get).not.toHaveBeenCalledWith('databases/db-123');
       expect(mockClient.get).toHaveBeenCalledWith('data_sources/ds-456');
       expect(mockClient.patch).toHaveBeenCalledWith('pages/page-123', {
         properties: {
-          Name: { title: [{ text: { content: 'Renamed Page' } }] },
+          Tarea: { title: [{ text: { content: 'Renamed Page' } }] },
         },
       });
     });

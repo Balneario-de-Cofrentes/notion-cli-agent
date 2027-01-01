@@ -159,7 +159,7 @@ Task 3,Todo,Low,2026-03-01`;
       expect(mockClient.get).toHaveBeenCalledWith('data_sources/ds-456');
       expect(mockClient.post).toHaveBeenCalledTimes(3); // 3 rows
       expect(mockClient.post).toHaveBeenCalledWith('pages', expect.objectContaining({
-        parent: { database_id: 'db-123' },
+        parent: { type: 'data_source_id', data_source_id: 'ds-456' },
         properties: expect.any(Object),
       }));
       expect(console.log).toHaveBeenCalledWith(expect.stringContaining('✅ Imported 3 rows'));
@@ -278,6 +278,7 @@ Task 3,Todo,Low,2026-03-01`;
         (c: any[]) => c[0] === 'pages'
       );
       expect(createCall).toBeDefined();
+      expect(createCall[1].parent).toEqual({ type: 'data_source_id', data_source_id: 'ds-456' });
       expect(createCall[1].markdown.trim()).toBe(noteBody);
       expect(createCall[1].children).toBeUndefined();
 

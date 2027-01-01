@@ -4,7 +4,7 @@
 import { Command } from 'commander';
 import { getClient } from '../client.js';
 import { fetchAllBlocks } from '../utils/notion-helpers.js';
-import { getDatabaseSchema } from '../utils/database-resolver.js';
+import { resolvePageParent } from '../utils/database-resolver.js';
 import { withErrorHandler } from '../utils/command-handler.js';
 import type { Block, Page } from '../types/notion.js';
 import * as fs from 'fs';
@@ -205,10 +205,7 @@ export function registerTemplateCommand(program: Command): void {
         
         const client = getClient();
         
-        // Build parent
-        const parent = options.parentType === 'page'
-          ? { page_id: options.parent }
-          : { database_id: options.parent };
+        const { parent, schema: db } = await resolvePageParent(client, options.parent, options.parentType);
         
         // Build properties
         const properties: Record<string, unknown> = {};
@@ -227,19 +224,12 @@ export function registerTemplateCommand(program: Command): void {
           }
           
           // If database, get actual title prop name
-          if (options.parentType === 'database') {
-            try {
-              const db = await getDatabaseSchema(client, options.parent) as {
-                properties: Record<string, { type: string }>;
-              };
-              for (const [name, prop] of Object.entries(db.properties)) {
-                if (prop.type === 'title') {
-                  titleProp = name;
-                  break;
-                }
+          if (db) {
+            for (const [name, prop] of Object.entries(db.properties)) {
+              if (prop.type === 'title') {
+                titleProp = name;
+                break;
               }
-            } catch {
-              // Use default
             }
           }
           

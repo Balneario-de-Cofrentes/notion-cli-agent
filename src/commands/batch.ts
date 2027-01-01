@@ -5,7 +5,7 @@
 import { Command } from 'commander';
 import { getClient, NotionClient } from '../client.js';
 import { formatOutput } from '../utils/format.js';
-import { getDatabaseSchema, queryDatabase, updateDatabase } from '../utils/database-resolver.js';
+import { getDatabaseSchema, queryDatabase, resolvePageParent, updateDatabase } from '../utils/database-resolver.js';
 import { withErrorHandler } from '../utils/command-handler.js';
 import { buildTrashPayload } from '../utils/notion-helpers.js';
 
@@ -36,10 +36,10 @@ async function executeOperation(client: NotionClient, op: BatchOperation): Promi
 
     case 'create':
       if (op.type === 'page') {
+        const parentType = op.data?.parent_type === 'page' ? 'page' : 'database';
+        const { parent } = await resolvePageParent(client, op.parent!, parentType);
         return client.post('pages', {
-          parent: op.data?.parent_type === 'page'
-            ? { page_id: op.parent }
-            : { database_id: op.parent },
+          parent,
           properties: op.data?.properties || {},
           children: op.data?.children || [],
         });

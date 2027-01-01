@@ -12,6 +12,7 @@
  */
 
 import type { NotionClient } from '../client.js';
+import { getParentDatabaseId } from './notion-helpers.js';
 import type { Database, PaginatedResponse, Page } from '../types/notion.js';
 
 // ─── Types ──────────────────────────────────────────────────────────────────
@@ -37,6 +38,9 @@ export interface QueryAllOptions extends ResolverOptions {
   limit?: number;
   onProgress?: (fetched: number) => void;
 }
+
+/** The database has several data sources and nothing says which one to use. */
+export class MultipleDataSourcesError extends Error {}
 
 // ─── Global data-source-id fallback ─────────────────────────────────────────
 
@@ -100,7 +104,7 @@ async function discoverDataSourceId(
 
   if (sources.length > 1) {
     const list = sources.map(s => `  - ${s.id} (${s.name})`).join('\n');
-    throw new Error(
+    throw new MultipleDataSourcesError(
       `Database ${databaseId} has ${sources.length} data sources:\n${list}\n` +
       `Use --data-source-id <id> to specify which one.`,
     );
@@ -200,10 +204,10 @@ async function discoverAndResolve(
     if (!isNotFound(error)) throw error;
 
     // The id may itself be a data_source id: `notion inspect workspace` prints
-    // those, workspace registries written before v0.22.0 stored them, and
-    // Notion's own search returns them. `GET /databases/{data_source_id}` 404s
-    // with a misleading "share it with your integration" message, so try the
-    // other endpoint before believing it.
+    // those, name lookups return them for multi-source databases, registries
+    // written before v0.22.0 stored them, and Notion's own search returns them.
+    // `GET /databases/{data_source_id}` 404s with a misleading "share it with
+    // your integration" message, so try the other endpoint before believing it.
     try {
       return await resolveAsDataSource(client, databaseId);
     } catch {
@@ -227,6 +231,50 @@ export async function getDatabaseSchema(
 ): Promise<Database> {
   const resolved = await resolveDatabase(client, databaseId, effectiveDataSourceId(opts?.dataSourceId));
   return resolved.schema;
+}
+
+/**
+ * Schema of the database a page lives in, or null when its parent is not a
+ * database. The parent names the exact data source, so no discovery is needed.
+ */
+export async function getPageParentSchema(
+  client: NotionClient,
+  parent: Page['parent'],
+): Promise<Database | null> {
+  const databaseId = getParentDatabaseId(parent);
+  return databaseId
+    ? getDatabaseSchema(client, databaseId, { dataSourceId: parent.data_source_id })
+    : null;
+}
+
+/**
+ * Parent for a page created in a data source (a resolved schema's `id`).
+ * Notion rejects a bare `database_id` when the database has several sources.
+ */
+export function dataSourceParent(dataSourceId: string): { type: 'data_source_id'; data_source_id: string } {
+  return { type: 'data_source_id', data_source_id: dataSourceId };
+}
+
+/**
+ * Parent for a new page from `--parent` / `--parent-type`, plus the schema when
+ * the parent is a database. An unreadable schema is not fatal (the page is
+ * sent with the id as given, and Notion has the last word) unless that would
+ * lose the user's choice of data source.
+ */
+export async function resolvePageParent(
+  client: NotionClient,
+  parentId: string,
+  parentType: string,
+): Promise<{ parent: Record<string, string>; schema: Database | null }> {
+  if (parentType === 'page') return { parent: { page_id: parentId }, schema: null };
+
+  try {
+    const schema = await getDatabaseSchema(client, parentId);
+    return { parent: dataSourceParent(schema.id), schema };
+  } catch (error) {
+    if (effectiveDataSourceId() || error instanceof MultipleDataSourcesError) throw error;
+    return { parent: { database_id: parentId }, schema: null };
+  }
 }
 
 /**

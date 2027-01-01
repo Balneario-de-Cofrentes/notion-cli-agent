@@ -78,19 +78,23 @@ describe('Sync Command', () => {
     ]);
   });
 
-  it('records one entry per database when a database has several data sources', async () => {
+  it('records every titled data source of a multi-source database', async () => {
     mockClient.post.mockResolvedValue({
       results: [
         dataSourceResult('ds-1', 'Board (Tasks)', 'db-1'),
-        dataSourceResult('ds-2', 'Board (Archive)', 'db-1'),
         dataSourceResult('ds-3', 'Other', 'db-2'),
+        dataSourceResult('ds-2', 'Board (Archive)', 'db-1'),
       ],
       has_more: false,
     });
 
     await program.parseAsync(['node', 'test', 'sync']);
 
-    expect(written().map(e => e.id)).toEqual(['db-1', 'db-2']);
+    expect(written().map(({ id, dataSourceId, title }) => ({ id, dataSourceId, title }))).toEqual([
+      { id: 'db-1', dataSourceId: 'ds-1', title: 'Board (Tasks)' },
+      { id: 'db-1', dataSourceId: 'ds-2', title: 'Board (Archive)' },
+      { id: 'db-2', dataSourceId: undefined, title: 'Other' },
+    ]);
   });
 
   it('keeps the titled data source when an untitled one comes first', async () => {
@@ -107,7 +111,7 @@ describe('Sync Command', () => {
     await program.parseAsync(['node', 'test', 'sync']);
 
     expect(written()).toEqual([
-      expect.objectContaining({ id: 'db-1', title: 'Inventario hardware' }),
+      expect.objectContaining({ id: 'db-1', dataSourceId: 'ds-named', title: 'Inventario hardware' }),
     ]);
   });
 
@@ -125,6 +129,8 @@ describe('Sync Command', () => {
     expect(written()).toEqual([
       expect.objectContaining({ id: 'db-1', title: 'Untitled' }),
     ]);
+    // Nothing tells the sources apart, so none is chosen on the user's behalf.
+    expect(written()[0].dataSourceId).toBeUndefined();
   });
 
   it('falls back to the data_source id when the result has no parent database', async () => {

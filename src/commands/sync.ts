@@ -32,6 +32,23 @@ interface SearchResult {
   next_cursor?: string;
 }
 
+/**
+ * Registry entries for one database. A database with several data sources gets
+ * one entry per titled source, so each name leads to its own source. Untitled
+ * sources (linked views, empty sources) are left out unless there is nothing
+ * else, and then the database is recorded once without choosing a source.
+ */
+function toRegistryEntries(id: string, hits: DataSourceHit[], syncedAt: string): RegistryEntry[] {
+  const entry = (ds: DataSourceHit): RegistryEntry => ({
+    id, title: getDbTitle(ds), url: ds.url, syncedAt,
+  });
+
+  const titled = hits.filter(ds => getDbTitle(ds) !== UNTITLED);
+  if (hits.length === 1 || titled.length === 0) return [entry(hits[0])];
+
+  return titled.map(ds => ({ ...entry(ds), dataSourceId: ds.id }));
+}
+
 export function registerSyncCommand(program: Command): void {
   program
     .command('sync')
@@ -40,7 +57,7 @@ export function registerSyncCommand(program: Command): void {
     .action(withErrorHandler(async (options) => {
       const client = getClient();
 
-      const entries = new Map<string, RegistryEntry>();
+      const hitsByDatabase = new Map<string, DataSourceHit[]>();
       let cursor: string | undefined;
       const now = new Date().toISOString();
 
@@ -54,26 +71,16 @@ export function registerSyncCommand(program: Command): void {
         const result = await client.post('search', body) as SearchResult;
 
         for (const ds of result.results) {
-          // The registry maps names to *database* ids: that is what the
-          // database resolver starts from and what page creation sends as
-          // `parent.database_id`. Storing the data_source id here 404s every
-          // name-based lookup (#60).
+          // The registry maps names to *database* ids, not to the hit's own
+          // data_source id (#60).
           const id = ds.parent?.database_id ?? ds.id;
-          const title = getDbTitle(ds);
-
-          // A multi-source database yields one hit per data source. Keep the
-          // first titled one — untitled sources (linked views, empty sources)
-          // must not shadow the named one, whichever order they arrive in.
-          const existing = entries.get(id);
-          if (existing && (existing.title !== UNTITLED || title === UNTITLED)) continue;
-
-          entries.set(id, { id, title, url: ds.url, syncedAt: now });
+          hitsByDatabase.set(id, [...(hitsByDatabase.get(id) ?? []), ds]);
         }
 
         cursor = result.has_more ? (result.next_cursor ?? undefined) : undefined;
       } while (cursor);
 
-      const registry = [...entries.values()];
+      const registry = [...hitsByDatabase].flatMap(([id, hits]) => toRegistryEntries(id, hits, now));
       writeWorkspaceRegistry(registry);
 
       // Guests aren't in the user list; fish their ids from page authorship so
@@ -90,7 +97,7 @@ export function registerSyncCommand(program: Command): void {
         return;
       }
 
-      console.log(`Synced ${registry.length} database(s) to ${getWorkspacePath()}\n`);
+      console.log(`Synced ${hitsByDatabase.size} database(s) to ${getWorkspacePath()}\n`);
       if (guests.length > 0) {
         console.log(`Resolved ${guests.length} guest user(s) not visible in "notion user list".\n`);
       }
